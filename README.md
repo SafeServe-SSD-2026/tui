@@ -131,3 +131,12 @@ it fails before contacting the backend. `authenticated` describes local state.
 A 401 clears that state; a 403 preserves it. `logout()` posts to
 `/api/v1/auth/logout/` when authenticated and always clears local state, while
 remote failures still raise an error. Without a token, logout is local only.
+
+## Resource reads
+
+After login, `ApiClient.list_dishes()` and `ApiClient.list_tables()` send
+protected GET requests to `/api/v1/restaurant/dishes/` and
+`/api/v1/restaurant/tables/`. The current backend returns unpaginated lists
+of objects. Empty lists are accepted; incompatible structures raise `ApiError`.
+The client returns all received objects unchanged, including unavailable dishes,
+and leaves restaurant domain validation to the backend.
