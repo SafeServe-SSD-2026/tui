@@ -88,6 +88,12 @@ def main(base_url="http://127.0.0.1:8000"):
     """Try token authentication against a running backend."""
     client = None
     result = 0
+    print("+------------------------------------------+")
+    print("|     SAFESERVE | Authentication demo      |")
+    print("+------------------------------------------+")
+    print("  Sign in -> Check access -> Sign out")
+    print("  Password input is hidden. Ctrl+C cancels.\n")
+    print("[1/3] Sign in")
     try:
         client = ApiClient(base_url)
         username = read_text("Username: ")
@@ -96,16 +102,17 @@ def main(base_url="http://127.0.0.1:8000"):
             client.login(username, password)
         finally:
             del password
-        print(f"Local authentication after login: {client.authenticated}")
+        print(f"[OK] Local authentication after login: {client.authenticated}")
+        print("\n[2/3] Check access")
         client._request("GET", "api/v1/auth/user/", requires_auth=True)
-        print("Protected account endpoint accepted the token.")
+        print("[OK] Protected account endpoint accepted the token.")
         try:
             client._request(
                 "GET", "api/v1/restaurant/tables/", requires_auth=True,
             )
-            print("Table read permission confirmed.")
+            print("[OK] Table read permission confirmed.")
         except AccessDeniedError:
-            print("Table access denied. Assign waiters or managers in Django Admin.")
+            print("[!] Table access denied. Assign waiters or managers in Django Admin.")
     except (InputCancelled, PasswordInputUnavailable, KeyboardInterrupt):
         show_error("Demo cancelled or hidden password input unavailable.")
         result = 1
@@ -114,12 +121,13 @@ def main(base_url="http://127.0.0.1:8000"):
         result = 1
     finally:
         if client is not None:
+            print("\n[3/3] Sign out")
             try:
                 client.logout()
             except (ApiError, KeyboardInterrupt):
                 show_error("Remote logout failed; local authentication was cleared.")
                 result = 1
-            print(f"Local authentication after logout: {client.authenticated}")
+            print(f"[OK] Local authentication after logout: {client.authenticated}")
     return result
 
 

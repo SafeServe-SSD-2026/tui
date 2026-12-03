@@ -29,6 +29,10 @@ def test_demo_logs_in_checks_access_and_logs_out(monkeypatch, capsys):
     assert "private-password" not in output.out + output.err
     assert "private-token" not in output.out + output.err
     assert "Local authentication after logout: False" in output.out
+    assert "+------------------------------------------+" in output.out
+    assert "SAFESERVE | Authentication demo" in output.out
+    assert output.out.index("[1/3] Sign in") < output.out.index("[2/3] Check access")
+    assert output.out.index("[2/3] Check access") < output.out.index("[3/3] Sign out")
 
 
 # Stress tests: interruption and remote failures must still attempt logout.
@@ -77,3 +81,20 @@ def test_demo_import_has_no_interaction(monkeypatch, capsys):
     reader.assert_not_called()
     output = capsys.readouterr()
     assert output.out == output.err == ""
+
+
+def test_ascii_layout_and_cancellation_before_password(monkeypatch, capsys):
+    demo = importlib.import_module("auth_demo")
+    monkeypatch.setattr(demo, "read_text", Mock(side_effect=demo.InputCancelled()))
+    password = Mock()
+    monkeypatch.setattr(demo, "read_password", password)
+    request = Mock()
+    monkeypatch.setattr(requests.Session, "request", request)
+    assert demo.main() == 1
+    request.assert_not_called()
+    password.assert_not_called()
+    output = capsys.readouterr()
+    assert output.out.isascii()
+    assert "\x1b" not in output.out + output.err
+    assert [len(line) for line in output.out.splitlines()[:3]] == [44, 44, 44]
+    assert "Local authentication after logout: False" in output.out
