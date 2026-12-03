@@ -109,6 +109,18 @@ class ApiClient:
             raise ApiError("Invalid authentication response.")
         self._session.headers["Authorization"] = f"Token {token}"
 
+    def _read_resource_list(self, path):
+        data = self._request("GET", path, requires_auth=True)
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise ApiError("Invalid server response.")
+        return data
+
+    def list_dishes(self):
+        return self._read_resource_list("api/v1/restaurant/dishes/")
+
+    def list_tables(self):
+        return self._read_resource_list("api/v1/restaurant/tables/")
+
     def logout(self):
         try:
             if self.authenticated:
