@@ -25,6 +25,7 @@ def test_imports_do_not_interact_with_terminal_or_http():
             for name in (
                 "safeserve_tui",
                 "safeserve_tui.domain",
+                "safeserve_tui.terminal",
                 "safeserve_tui.menu",
                 "safeserve_tui.api",
                 "safeserve_tui.app",
