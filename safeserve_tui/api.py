@@ -38,10 +38,10 @@ def _payload_strings(payload):
     return strings
 
 
-def _validation_message(data, payload):
+def _validation_message(data, payload, token=None):
     if not isinstance(data, dict):
         return "Request rejected."
-    secrets = _payload_strings(payload)
+    secrets = _payload_strings([payload, token])
     messages = []
     for field, errors in data.items():
         if not isinstance(field, str) or not field.strip() or not field.isprintable():
@@ -89,7 +89,36 @@ class ApiClient:
         self._base_url = base_url.rstrip("/")
         self._session = requests.Session()
 
-    def _request(self, method, path, payload=None):
+    @property
+    def authenticated(self):
+        return "Authorization" in self._session.headers
+
+    def _clear_authentication(self):
+        self._session.headers.pop("Authorization", None)
+        self._session.cookies.clear()
+
+    def login(self, username, password):
+        self._clear_authentication()
+        data = self._request("POST", "api/v1/auth/login/", {
+            "username": username, "password": password,
+        })
+        token = data.get("key") if isinstance(data, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ApiError("Invalid authentication response.")
+        if not token.isascii() or any(not 33 <= ord(char) <= 126 for char in token):
+            raise ApiError("Invalid authentication response.")
+        self._session.headers["Authorization"] = f"Token {token}"
+
+    def logout(self):
+        try:
+            if self.authenticated:
+                self._request("POST", "api/v1/auth/logout/", requires_auth=True)
+        finally:
+            self._clear_authentication()
+
+    def _request(self, method, path, payload=None, *, requires_auth=False):
+        if requires_auth and not self.authenticated:
+            raise AuthenticationError("Authentication required.")
         url = f"{self._base_url}/{path.lstrip('/')}"
         options = {
             "timeout": REQUEST_TIMEOUT_SECONDS,
@@ -97,13 +126,17 @@ class ApiClient:
         }
         if payload is not None:
             options["json"] = payload
+        self._session.cookies.clear()
         try:
             response = self._session.request(method, url, **options)
         except requests.RequestException:
             raise ServiceUnavailableError("Service unavailable.") from None
+        finally:
+            self._session.cookies.clear()
 
         status = response.status_code
         if status == 401:
+            self._clear_authentication()
             raise AuthenticationError("Authentication required.")
         if status == 403:
             raise AccessDeniedError("Access denied.")
@@ -114,7 +147,8 @@ class ApiClient:
                 data = response.json()
             except ValueError:
                 data = None
-            raise ApiError(_validation_message(data, payload))
+            token = self._session.headers.get("Authorization", "").removeprefix("Token ")
+            raise ApiError(_validation_message(data, payload, token))
         if status >= 300:
             raise ApiError("Request rejected.")
         if status == 204:
