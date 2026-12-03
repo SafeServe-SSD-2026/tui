@@ -44,14 +44,20 @@ def _validation_message(data, payload):
     secrets = _payload_strings(payload)
     messages = []
     for field, errors in data.items():
-        if not isinstance(field, str) or not field.isprintable():
+        if not isinstance(field, str) or not field.strip() or not field.isprintable():
             continue
+        if field == "detail" and payload is None:
+            continue
+        if isinstance(errors, str):
+            errors = [errors]
         if not isinstance(errors, list):
             continue
         for error in errors:
-            if not isinstance(error, str) or not error.isprintable():
+            if not isinstance(error, str):
                 continue
-            message = f"{field}: {error}"
+            if not error.strip() or not error.isprintable():
+                continue
+            message = error if field == "detail" else f"{field}: {error}"
             if any(secret in message for secret in secrets):
                 continue
             messages.append(message)
