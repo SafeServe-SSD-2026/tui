@@ -1,13 +1,15 @@
 # SafeServe TUI
 
-Python terminal client for SafeServe. The repository currently contains an
-application skeleton and one bootstrap test. Interactive flows, HTTP requests,
-and domain behavior are not implemented yet. Domain validation belongs to the
-backend; the client will handle terminal input and API responses.
+Python terminal client for SafeServe. The repository currently contains a
+reusable menu engine and the remaining application skeleton. Interactive
+restaurant workflows and HTTP requests are not implemented yet.
+
+Domain validation belongs to the backend. The client will collect user input,
+send API requests, and display responses.
 
 ## Installation
 
-Use Python 3.14 and Poetry. From this repository's root:
+Use Python 3.14 and Poetry. From the repository root:
 
 ```bash
 poetry install
@@ -22,11 +24,69 @@ The current tests do not require a running backend.
 poetry run pytest
 ```
 
-Pytest collects from `tests/` and reports coverage for `safeserve_tui`.
-The current bootstrap test checks that importing the skeleton does not read
-input, write to the terminal, or make HTTP requests. Coverage of empty modules
-does not show that the TUI is complete or meet the course's >90% target for
-implemented behavior.
+Pytest collects tests from `tests/` and reports coverage for `safeserve_tui`.
+
+The bootstrap test checks that importing modules does not read input, write
+to the terminal, or make HTTP requests. Menu tests cover validation,
+rendering, action selection, immutability, and builder reuse.
+
+The course requires coverage strictly greater than 90%. Coverage reported
+for empty modules does not demonstrate completion of the application.
+
+Shared fixtures in `tests/conftest.py`:
+
+- `scripted_input`: supplies answers to `input()` and records calls.
+  Exhausting the answers fails the test instead of waiting for interactive input.
+- `sample_dish`: provides fresh local sample data for each test.
+  It does not represent an agreed API contract.
+- Use pytest's built-in `capsys` fixture to check output.
+
+Develop new behavior using Red → Green → Refactor. Verify observable results
+and error cases. After implementation, add adversarial tests to challenge
+the behavior, retain tests that expose defects, and fix those defects before
+rerunning the full suite.
+
+Isolate terminal and network I/O in tests.
+
+## Reusable menus
+
+`menu.py` provides `MenuHeader`, `MenuEntry`, `Menu`, and `MenuBuilder`.
+
+Headers and labels must be nonblank strings. Each entry has a callable action,
+which is invoked without arguments. Menu configuration is immutable, and
+supplied entry lists are copied to tuples. Actions may update application
+state when selected.
+
+```python
+from safeserve_tui.menu import MenuBuilder, MenuHeader
+
+
+def show_help():
+    print("Choose a numbered option.")
+
+
+menu = (
+    MenuBuilder(MenuHeader("Main menu"))
+    .with_entry("Help", show_help)
+    .build()
+)
+
+print(menu.render(), end="")
+menu.select(0)
+```
+
+Choices start at zero. `render()` returns text without writing to the terminal.
+`select()` accepts an integer index and invokes only the selected action.
+
+Invalid types raise `TypeError`. Blank values, empty menus, and out-of-range
+choices raise `ValueError`. Boolean indices are rejected. Action exceptions
+propagate to the caller for application-level handling.
+
+The builder is reusable: `build()` does not clear its entries. Later additions
+do not change menus that have already been built.
+
+Input parsing, application navigation, and backend calls remain outside
+this module.
 
 ## Current structure
 
@@ -40,14 +100,23 @@ safeserve_tui/
 tests/
   conftest.py
   test_bootstrap.py
+  test_menu.py
 ```
 
-The application modules are placeholders. The other test files in `tests/`
-are placeholders too. New client behavior should be tested against observable
-results, with terminal and network I/O isolated in tests.
+The menu engine is implemented. The remaining application modules and their
+corresponding test files are placeholders.
+
+An interactive application is not available yet. Current tests require no
+server, database, or credentials.
 
 ## Continuous integration
 
 GitHub Actions runs `.github/workflows/ci.yml` for pull requests, pushes to
-`main`, and manual dispatch. It validates the lockfile, installs dependencies,
-and runs `poetry run pytest`.
+`main`, and manual dispatch.
+
+The job sets up Python 3.14 and Poetry 2.5.2, validates the lockfile, installs
+dependencies, and runs `poetry run pytest`. Installation or test failures
+fail the job.
+
+Coverage is reported through the pytest configuration. A minimum coverage
+threshold is not enforced yet during initial development.
