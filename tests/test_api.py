@@ -115,3 +115,123 @@ def test_validation_error_does_not_repeat_payload(http):
     with pytest.raises(ApiError) as caught:
         ApiClient("https://example.com")._request("POST", "items", {"password": "secret"})
     assert "secret" not in str(caught.value)
+
+
+def test_string_field_validation_error_is_displayed(http):
+    http.return_value = response(
+        400, {"dish": "Dish not available to increase quantity."}
+    )
+    with pytest.raises(ApiError, match="dish: Dish not available to increase quantity"):
+        ApiClient("https://backend.example")._request("PATCH", "items/1", {})
+
+
+def test_detail_validation_error_is_displayed(http):
+    http.return_value = response(400, {"detail": "Invalid request."})
+    with pytest.raises(ApiError, match="Invalid request"):
+        ApiClient("https://backend.example")._request("POST", "items", {})
+
+
+def test_unauthenticated_wording_without_wire_code_remains_access_denied(http):
+    http.return_value = response(
+        403, {"detail": "Authentication credentials were not provided."}
+    )
+    with pytest.raises(AccessDeniedError):
+        ApiClient("https://backend.example")._request("GET", "items")
+
+
+# Stress tests: hostile inputs and untrusted responses.
+
+@pytest.mark.parametrize("address", [
+    "https://user:@example.com",
+    "https://example.com:99999",
+    "https://example.com\r\nX-Test: injected",
+    "https://example.com/path?token=secret",
+])
+def test_stress_unsafe_address_is_rejected_before_network(address, http):
+    with pytest.raises(ValueError):
+        ApiClient(address)
+    http.assert_not_called()
+
+
+def test_stress_absolute_looking_path_keeps_backend_origin(http):
+    http.return_value = response(204, None)
+    ApiClient("https://backend.example")._request("GET", "//elsewhere.example/items")
+    assert http.call_args.args[1] == "https://backend.example/elsewhere.example/items"
+
+
+def test_stress_network_exception_does_not_expose_details_in_traceback(http):
+    import traceback
+
+    http.side_effect = requests.ConnectionError("private-host:8443 secret")
+    with pytest.raises(ServiceUnavailableError) as caught:
+        ApiClient("https://backend.example")._request("GET", "items")
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert "private-host" not in rendered
+    assert "secret" not in rendered
+
+
+def test_stress_nested_payload_secret_is_not_echoed(http):
+    http.return_value = response(400, {"credentials": ["private-value is invalid"]})
+    with pytest.raises(ApiError) as caught:
+        ApiClient("https://backend.example")._request(
+            "POST", "items", {"credentials": {"password": "private-value"}}
+        )
+    assert "private-value" not in str(caught.value)
+
+
+def test_stress_validation_error_cannot_inject_terminal_controls(http):
+    http.return_value = response(400, {"name\x1b[31m": ["Invalid\nvalue\x1b[0m"]})
+    with pytest.raises(ApiError) as caught:
+        ApiClient("https://backend.example")._request("POST", "items", {})
+    assert "\x1b" not in str(caught.value)
+    assert "\n" not in str(caught.value)
+
+
+@pytest.mark.parametrize("data", [
+    {},
+    {"detail": "Authentication credentials were not provided."},
+    {"code": "not_authenticated"},
+    {"code": "unknown"},
+    {"code": 17},
+    {"detail": {"code": "not_authenticated"}},
+    {"other": {"code": "not_authenticated"}},
+])
+def test_stress_403_without_transmitted_contract_code_stays_denied(http, data):
+    http.return_value = response(403, data)
+    with pytest.raises(AccessDeniedError):
+        ApiClient("https://backend.example")._request("GET", "items")
+
+
+@pytest.mark.parametrize("data", [
+    {"detail": ""}, {"dish": ""}, {"dish": "   "}, {"": ["Invalid"]},
+    "Invalid request", [], None, {"dish": {}},
+])
+def test_stress_empty_or_unexpected_400_is_generic(http, data):
+    http.return_value = response(400, data)
+    with pytest.raises(ApiError, match="Request rejected"):
+        ApiClient("https://backend.example")._request("POST", "items", {})
+
+
+def test_stress_string_error_cannot_echo_nested_secret(http):
+    http.return_value = response(400, {"password": "private-value is invalid"})
+    with pytest.raises(ApiError) as caught:
+        ApiClient("https://backend.example")._request(
+            "POST", "items", {"credentials": {"password": "private-value"}}
+        )
+    assert "private-value" not in str(caught.value)
+
+
+def test_stress_string_error_cannot_emit_terminal_controls(http):
+    http.return_value = response(400, {"dish": "Invalid\x1b[31m\nvalue"})
+    with pytest.raises(ApiError) as caught:
+        ApiClient("https://backend.example")._request("POST", "items", {})
+    assert "\x1b" not in str(caught.value)
+    assert "\n" not in str(caught.value)
+
+
+def test_stress_server_error_does_not_read_or_expose_body(http):
+    http.return_value = response(503, {"detail": "private database host"})
+    with pytest.raises(ServiceUnavailableError) as caught:
+        ApiClient("https://backend.example")._request("GET", "items")
+    assert "database" not in str(caught.value)
+    http.return_value.json.assert_not_called()
