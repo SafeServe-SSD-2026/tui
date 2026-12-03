@@ -23,28 +23,38 @@ class ServiceUnavailableError(ApiError):
     """The service could not be reached or failed."""
 
 
-def _validation_message(data, payload):
-    if not isinstance(data, dict):
-        return "Request rejected."
+def _payload_strings(payload):
+    if isinstance(payload, str):
+        return [payload] if payload else []
     if isinstance(payload, dict):
         values = payload.values()
     elif isinstance(payload, list):
         values = payload
     else:
-        values = ()
+        return []
+    strings = []
+    for value in values:
+        strings.extend(_payload_strings(value))
+    return strings
+
+
+def _validation_message(data, payload):
+    if not isinstance(data, dict):
+        return "Request rejected."
+    secrets = _payload_strings(payload)
     messages = []
     for field, errors in data.items():
-        if not isinstance(field, str) or not isinstance(errors, list):
+        if not isinstance(field, str) or not field.isprintable():
+            continue
+        if not isinstance(errors, list):
             continue
         for error in errors:
-            if not isinstance(error, str):
+            if not isinstance(error, str) or not error.isprintable():
                 continue
-            if any(
-                isinstance(value, str) and value and value in error
-                for value in values
-            ):
+            message = f"{field}: {error}"
+            if any(secret in message for secret in secrets):
                 continue
-            messages.append(f"{field}: {error}")
+            messages.append(message)
     return "; ".join(messages) if messages else "Request rejected."
 
 
