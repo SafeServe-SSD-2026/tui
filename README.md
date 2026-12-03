@@ -120,3 +120,14 @@ fail the job.
 
 Coverage is reported through the pytest configuration. A minimum coverage
 threshold is not enforced yet during initial development.
+
+## Token authentication
+
+`ApiClient.login(username, password)` posts credentials unchanged to
+`/api/v1/auth/login/` and keeps the returned `key` only in memory using
+`Authorization: Token <key>`. Cookies are discarded before and after requests.
+Use `_request(..., requires_auth=True)` for protected requests; without a token
+it fails before contacting the backend. `authenticated` describes local state.
+A 401 clears that state; a 403 preserves it. `logout()` posts to
+`/api/v1/auth/logout/` when authenticated and always clears local state, while
+remote failures still raise an error. Without a token, logout is local only.
