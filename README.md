@@ -2,7 +2,7 @@
 
 Python terminal client for SafeServe with token login, an authenticated menu,
 and backend resource reads. Domain validation belongs to the backend.
-Read-only dish and table screens are available; orders are not implemented.
+Read-only dish, table and order screens are available.
 
 ## Installation
 
@@ -33,7 +33,8 @@ for empty modules does not demonstrate completion of the application.
 Shared fixtures in `tests/conftest.py`:
 
 - `scripted_input`: supplies answers to `input()` and records calls.
-  Exhausting the answers fails the test instead of waiting for interactive input.
+  Exhausting the answers fails the test instead of waiting for interactive
+  input.
 - `sample_dish`: provides fresh local sample data for each test.
   It does not represent an agreed API contract.
 - Use pytest's built-in `capsys` fixture to check output.
@@ -128,12 +129,34 @@ remote failures still raise an error. Without a token, logout is local only.
 
 ## Resource reads
 
-After login, `ApiClient.list_dishes()` and `ApiClient.list_tables()` send
-protected GET requests to `/api/v1/restaurant/dishes/` and
-`/api/v1/restaurant/tables/`. The current backend returns unpaginated lists
-of objects. Empty lists are accepted; incompatible structures raise `ApiError`.
-The client returns all received objects unchanged, including unavailable dishes,
-and leaves restaurant domain validation to the backend.
+After login, `ApiClient.list_dishes()`, `ApiClient.list_tables()` and
+`ApiClient.list_orders()` send protected GET requests to
+`/api/v1/restaurant/dishes/`, `/api/v1/restaurant/tables/` and
+`/api/v1/restaurant/orders/`, respectively. The current backend returns
+unpaginated lists of objects. Empty lists are accepted; incompatible structures
+raise `ApiError`.
+The client returns all received objects unchanged, including unavailable
+dishes, and leaves restaurant domain validation to the backend.
+
+Choose `4) Orders` to reload orders and return to the workspace menu.
+Each order shows Order ID, Table ID, Seats and Total. Its nested rows show
+Item ID, Order ID, Dish ID, Dish name and Quantity. Table and dish values are
+IDs; the screen does not fetch other resources to enrich them. Both lists
+keep their received order. Total remains the received integer, including zero,
+without currency, conversion or recalculation.
+
+An empty order list shows `No orders available.` An order with no rows shows
+`No items in this order.` Required fields and exact protocol types are checked
+before displaying any records; incompatible nested data rejects the entire
+response with a safe error. Boolean values cannot stand in for integers.
+Extra fields are preserved by the client and omitted from the screen.
+The screen does not duplicate numeric limits or business relationships.
+There is no cache, order editing, filtering or pagination.
+
+Order tests exercise the real client and menu with simulated network and
+terminal I/O, including authentication failures, malformed nested responses,
+terminal controls, retry and interruption cleanup. They do not prove a live
+authenticated backend flow.
 
 
 ## Live demo: backend and TUI in two terminals
@@ -148,7 +171,8 @@ poetry run python manage.py runserver 127.0.0.1:8000
 
 For a fresh backend installation or pending migrations, run
 `poetry run python manage.py migrate` in that backend directory before starting
-the server. Reuse the existing database and accounts; do not reload demo fixtures.
+the server. Reuse the existing database and accounts; do not reload demo
+fixtures.
 
 Start the TUI in a second terminal:
 
@@ -169,8 +193,9 @@ Demo: choose `2) Dishes`, `3) Tables`, then `2) Dishes` again. Each selection
 reloads backend data and returns to the menu. Verify HTTP 200 in terminal 1:
 `GET /api/v1/restaurant/dishes/` and `GET /api/v1/restaurant/tables/`.
 
-After login, choose `0) Logout`: the username prompt should return. Log in again,
-then choose `1) Exit`: the process should end after attempting remote logout.
+After login, choose `0) Logout`: the username prompt should return. Log in
+again, then choose `1) Exit`: the process should end after attempting remote
+logout.
 Try an invalid menu choice to see the menu again. EOF or Ctrl+C also exits.
 Passwords stay hidden. A failed login allows another attempt; a failed remote
 logout reports an error while local authentication remains cleared.
@@ -187,7 +212,7 @@ the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
 ## Terminal presentation
 
 Sign-in and workspace panels separate session actions from resource reads.
-Dish and table screens show a record count and aligned fields in cards,
+Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.

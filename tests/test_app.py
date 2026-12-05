@@ -36,10 +36,11 @@ def io(monkeypatch):
 def test_login_and_exit_use_real_client_and_menu(io, capsys):
     _, password, send = io
     assert app.run("https://backend.example") == 0
-    assert [call.args[0].url.rsplit("/", 2)[-2] for call in send.call_args_list] == [
-        "login", "logout",
-    ]
-    assert send.call_args.args[0].headers["Authorization"] == "Token private-token"
+    paths = [call.args[0].url.rsplit("/", 2)[-2]
+             for call in send.call_args_list]
+    assert paths == ["login", "logout"]
+    assert (send.call_args.args[0].headers["Authorization"]
+            == "Token private-token")
     password.assert_called_once_with("Password: ")
     output = capsys.readouterr()
     assert "0) Logout" in output.out and "1) Exit" in output.out
@@ -65,12 +66,12 @@ def test_logout_returns_to_login(io):
 
 def test_invalid_choice_repeats_menu(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "invalid", "-1", "4", "1"]
+    reader.side_effect = ["user", "invalid", "-1", "5", "1"]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert output.out.count("0) Logout") == 4
     assert output.err.count("Invalid choice") == 3
-    assert "Enter 0, 1, 2 or 3." in output.err
+    assert "Enter 0, 1, 2, 3 or 4." in output.err
     assert send.call_count == 2
 
 
@@ -96,8 +97,9 @@ def test_unavailable_password_input_terminates(io, capsys):
     assert "Hidden password input unavailable" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("arguments", [[], ["--server"], ["--server", "ftp://bad"],
-                                       ["--unknown"]])
+@pytest.mark.parametrize("arguments", [
+    [], ["--server"], ["--server", "ftp://bad"], ["--unknown"],
+])
 def test_invalid_cli_arguments_terminate_without_traceback(arguments):
     import subprocess
     import sys
@@ -135,12 +137,15 @@ def test_login_failure_distinguishes_service_from_rejection(
     assert "credentials" not in output.err.lower()
     assert output.out.count("0) Logout") == 1
     assert "Authorization" not in send.call_args_list[1].args[0].headers
-    assert send.call_args.args[0].headers["Authorization"] == "Token private-token"
+    assert (send.call_args.args[0].headers["Authorization"]
+            == "Token private-token")
 
 
 # Stress tests: repeated failures, interrupted input, and cleanup errors.
 
-def test_repeated_login_and_navigation_errors_do_not_expose_secrets(io, capsys):
+def test_repeated_login_and_navigation_errors_do_not_expose_secrets(
+    io, capsys,
+):
     reader, _, send = io
     reader.side_effect = ["user"] * 4 + ["x", "999", "", "1"]
     send.side_effect = [response(400)] * 3 + [response(), response()]
@@ -154,7 +159,9 @@ def test_repeated_login_and_navigation_errors_do_not_expose_secrets(io, capsys):
 
 @pytest.mark.parametrize("stage", ["username", "password"])
 @pytest.mark.parametrize("problem", [EOFError, KeyboardInterrupt])
-def test_stress_interrupted_credentials_never_contact_network(io, stage, problem):
+def test_stress_interrupted_credentials_never_contact_network(
+    io, stage, problem,
+):
     reader, password, send = io
     if stage == "username":
         reader.side_effect = problem()
@@ -167,16 +174,23 @@ def test_stress_interrupted_credentials_never_contact_network(io, stage, problem
 def test_unreachable_server_allows_cancellation(io, capsys):
     reader, _, send = io
     reader.side_effect = ["user", EOFError()]
-    send.side_effect = requests.ConnectionError("private-password private-token")
+    send.side_effect = requests.ConnectionError(
+        "private-password private-token",
+    )
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert "Login failed" in output.err
-    assert "private-password" not in output.err and "private-token" not in output.err
+    assert "private-password" not in output.err
+    assert "private-token" not in output.err
 
 
 @pytest.mark.parametrize("choice", ["0", "1"])
-@pytest.mark.parametrize("problem", [requests.Timeout("private-token"), KeyboardInterrupt()])
-def test_stress_logout_failure_never_restores_token(io, capsys, choice, problem):
+@pytest.mark.parametrize("problem", [
+    requests.Timeout("private-token"), KeyboardInterrupt(),
+])
+def test_stress_logout_failure_never_restores_token(
+    io, capsys, choice, problem,
+):
     reader, _, send = io
     reader.side_effect = ["user", choice, EOFError()]
     send.side_effect = [response(), problem]
@@ -213,7 +227,9 @@ def test_stress_hostile_login_failure_then_success(io, capsys, failure):
     assert expected in output.err
     assert output.out.count("0) Logout") == 1
     assert "Session ended" in output.out
-    for forbidden in ("private-password", "private-token", "\x1b", "internal host"):
+    for forbidden in (
+        "private-password", "private-token", "\x1b", "internal host",
+    ):
         assert forbidden not in output.out + output.err
     assert "Authorization" not in send.call_args_list[1].args[0].headers
     assert not send.sessions[-1].headers.get("Authorization")
@@ -418,7 +434,7 @@ def test_workspace_explains_navigation_without_exposing_identity(io, capsys):
     assert "Password stays hidden" in output
     assert "Authenticated" in output
     assert "Enter a number and press Enter." in output
-    assert "2 / 3 reload live data" in output
+    assert "2 / 3 / 4 reload live data" in output
     assert "Goodbye." in output
     for secret in ("private-password", "private-token", "backend.example"):
         assert secret not in output
@@ -447,3 +463,266 @@ def test_interrupted_resource_render_still_cleans_session(
     assert not send.sessions[-1].headers.get("Authorization")
     assert not send.sessions[-1].cookies
     assert "private-token" not in output.out + output.err
+
+
+@pytest.fixture
+def orders():
+    return [
+        {"id": 91, "table": 37, "seats": 4, "total": 1234567890123456789,
+         "items": [
+             {"id": 81, "order": 91, "dish": 62, "dish_name": "Soup",
+              "quantity": 3},
+             {"id": 12, "order": 91, "dish": 24, "dish_name": "Bread",
+              "quantity": 2},
+         ]},
+        {"id": 2, "table": 10, "seats": 1, "total": 0, "items": []},
+    ]
+
+
+def test_orders_reload_and_return_to_menu(io, capsys, orders):
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "4", "1"]
+    send.side_effect = [response(), resource_response(orders),
+                        resource_response([]), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert output.out.count("4) Orders") == 3
+    assert output.out.count("Loading orders...") == 2
+    for label, value in [
+        ("Order ID", 91), ("Table ID", 37), ("Seats", 4),
+        ("Total", 1234567890123456789), ("Item ID", 81),
+        ("Order ID", 91), ("Dish ID", 62), ("Dish name", "Soup"),
+        ("Quantity", 3), ("Item ID", 12), ("Order ID", 91),
+        ("Dish ID", 24), ("Dish name", "Bread"), ("Quantity", 2),
+        ("Table ID", 10), ("Seats", 1), ("Total", 0),
+    ]:
+        assert f"{label + ':':<11}{value}" in output.out
+    assert output.out.index("Order ID:  91") < output.out.index("Order ID:  2")
+    assert (
+        output.out.index("Item ID:   81") < output.out.index("Item ID:   12")
+    )
+    assert "No items in this order." in output.out
+    assert "No orders available." in output.out
+    assert "Records: 2" in output.out and "Records: 0" in output.out
+    assert "Select this screen again to refresh." in output.out
+    assert output.out.count("0) Logout") == 3
+    assert len(send.call_args_list) == 4
+    for call in send.call_args_list[1:3]:
+        request = call.args[0]
+        assert request.method == "GET" and request.body is None
+        assert request.url.endswith("/restaurant/orders/")
+        assert request.headers["Authorization"] == "Token private-token"
+    for secret in ("private-password", "private-token"):
+        assert secret not in output.out + output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.mark.parametrize("status, message", [
+    (401, "Authentication required"), (403, "Access denied"),
+    (503, "Service unavailable"), (400, "Request rejected"),
+])
+def test_order_errors_preserve_authentication_contract(
+    io, capsys, status, message,
+):
+    reader, password, send = io
+    reader.side_effect = ["user", "4"] + (
+        ["user", "1"] if status == 401 else ["1"]
+    )
+    send.side_effect = [response(), resource_response({
+        "detail": "private-password private-token\x1b[31m",
+    }, status)] + (
+        [response(), response()] if status == 401 else [response()]
+    )
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert message in output.err and "logout failed" not in output.err
+    assert password.call_count == (2 if status == 401 else 1)
+    next_request = send.call_args_list[2].args[0]
+    assert ("Authorization" in next_request.headers) == (status != 401)
+    assert "Records:" not in output.out
+    for secret in ("private-password", "private-token", "\x1b", "Traceback"):
+        assert secret not in output.out + output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.mark.parametrize("data", [None, {}, [None], [{}], [{"items": []}]])
+def test_incompatible_orders_are_errors_without_records(io, capsys, data):
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+    send.side_effect = [response(), resource_response(data), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected" in output.err
+    assert "No orders" not in output.out and "Records:" not in output.out
+    assert "Order ID:" not in output.out
+
+
+@pytest.mark.parametrize("scope, field", [
+    ("order", "id"), ("order", "table"), ("order", "seats"),
+    ("order", "total"), ("order", "items"),
+    ("item", "id"), ("item", "order"), ("item", "dish"),
+    ("item", "dish_name"), ("item", "quantity"),
+])
+@pytest.mark.parametrize("defect", ["missing", "wrong type", "bool"])
+def test_adversarial_second_order_never_renders_partial_data(
+    io, capsys, orders, scope, field, defect,
+):
+    orders[1]["items"] = [orders[0]["items"][0].copy()]
+    target = orders[1] if scope == "order" else orders[1]["items"][0]
+    if defect == "missing":
+        del target[field]
+    elif defect == "bool":
+        target[field] = True
+    else:
+        target[field] = (
+            0 if field in ("items", "dish_name") else "private-token"
+        )
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+    send.side_effect = [response(), resource_response(orders), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected or incompatible response." in output.err
+    assert "Records:" not in output.out and "Order ID:" not in output.out
+    assert "No orders" not in output.out and "Soup" not in output.out
+    for secret in ("private-password", "private-token", "Traceback"):
+        assert secret not in output.out + output.err
+
+
+@pytest.mark.parametrize("bad", [None, {}, "items", [None], [1], [True], [[]]])
+def test_adversarial_item_containers_are_rejected(io, capsys, orders, bad):
+    orders[1]["items"] = bad
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+    send.side_effect = [response(), resource_response(orders), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected" in output.err
+    assert "Records:" not in output.out and "Order ID:" not in output.out
+
+
+def test_orders_only_validate_structure_and_ignore_extra_fields(
+    io, capsys, orders,
+):
+    order = orders[0]
+    order.update(id=-7, table=0, seats=-1, total=-99,
+                 extra="private-password private-token")
+    item = order["items"][1]
+    item.update(id=-5, order=999, dish=-3, quantity=0,
+                extra="private-password private-token")
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+    send.side_effect = [response(), resource_response(orders), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    for line in (
+        "Order ID:  -7", "Table ID:  0", "Seats:     -1", "Total:     -99",
+        "Item ID:   -5", "Order ID:  999", "Dish ID:   -3",
+        "Dish name: Bread", "Quantity:  0",
+    ):
+        assert line in output.out
+    for secret in ("private-password", "private-token"):
+        assert secret not in output.out + output.err
+    assert send.call_count == 3
+
+
+def test_order_dish_names_escape_terminal_controls(io, capsys, orders):
+    controls = "".join(map(chr, [*range(32), *range(127, 160),
+                                0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]))
+    orders[0]["items"][0]["dish_name"] = controls
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+    send.side_effect = [response(), resource_response(orders), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    unwrapped = "".join(
+        line[2:-2].rstrip() for line in output.out.splitlines()
+        if line.startswith("| ")
+    )
+    assert "".join(ascii(char)[1:-1] for char in controls) in unwrapped
+    assert all(char.isprintable() or char == "\n" for char in output.out)
+    assert output.err == ""
+
+
+@pytest.mark.parametrize("failure", [
+    403, 503, 422, "invalid JSON", "malformed items",
+    requests.Timeout("private-token private-password"),
+])
+def test_orders_failure_then_success(io, capsys, orders, failure):
+    failed = resource_response({"detail": "private-token"}, failure) if (
+        isinstance(failure, int)
+    ) else failure
+    if failure == "invalid JSON":
+        failed = response()
+        failed._content = b"private-token <html>invalid JSON</html>"
+    elif failure == "malformed items":
+        failed = resource_response([orders[0] | {"items": [None]}])
+    reader, password, send = io
+    reader.side_effect = ["user", "4", "4", "1"]
+    send.side_effect = [response(), failed, resource_response(orders),
+                        response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert output.out.count("Records: 2") == 1
+    assert "Order ID:  91" in output.out
+    assert output.out.count("0) Logout") == 3
+    assert password.call_count == 1 and send.call_count == 4
+    assert output.err and "logout failed" not in output.err
+    for secret in ("private-token", "private-password", "Traceback"):
+        assert secret not in output.out + output.err
+
+
+@pytest.mark.parametrize("problem", [EOFError, KeyboardInterrupt])
+def test_orders_input_interruption_cleans_session(io, capsys, orders, problem):
+    reader, _, send = io
+    reader.side_effect = ["user", "4", problem()]
+    send.side_effect = [response(), resource_response(orders), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Session ended" in output.out
+    assert send.call_count == 3
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+    for secret in ("private-token", "private-password", "Traceback"):
+        assert secret not in output.out + output.err
+
+
+@pytest.mark.parametrize("stage", ["request", "render"])
+def test_orders_interruption_cleans_token_and_cookies(
+    io, capsys, orders, monkeypatch, stage,
+):
+    reader, _, send = io
+    reader.side_effect = ["user", "4"]
+
+    def transmit(request, **kwargs):
+        if request.url.endswith("/orders/"):
+            send.sessions[-1].cookies.set("sessionid", "private-cookie")
+            if stage == "request":
+                raise KeyboardInterrupt
+            return resource_response(orders)
+        assert "Cookie" not in request.headers
+        return response()
+
+    send.side_effect = transmit
+    original_print = print
+
+    def interrupt_panel(*args, **kwargs):
+        if args and "| ORDERS " in str(args[0]):
+            raise KeyboardInterrupt
+        original_print(*args, **kwargs)
+
+    if stage == "render":
+        monkeypatch.setattr("builtins.print", interrupt_panel)
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Session ended" in output.out and output.err == ""
+    assert send.call_count == 3
+    assert send.call_args.args[0].url.endswith("/auth/logout/")
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+    for secret in ("private-token", "private-password", "private-cookie"):
+        assert secret not in output.out + output.err

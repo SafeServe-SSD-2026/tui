@@ -132,6 +132,9 @@ class ApiClient:
     def list_tables(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/tables/")
 
+    def list_orders(self) -> list[dict[str, Any]]:
+        return self._read_resource_list("api/v1/restaurant/orders/")
+
     def logout(self) -> None:
         try:
             if self.authenticated:

@@ -36,6 +36,41 @@ def _resource_records(
     return lines
 
 
+def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
+    """Prepare all order cards before displaying any records."""
+    records = []
+    for order in orders:
+        if any(
+            type(order.get(field)) is not int
+            for field in ("id", "table", "seats", "total")
+        ) or type(order.get("items")) is not list:
+            raise ApiError("Incompatible server response.")
+        lines = [
+            f"Order ID:  {order['id']}",
+            f"Table ID:  {order['table']}",
+            f"Seats:     {order['seats']}",
+            f"Total:     {order['total']}",
+        ]
+        if not order["items"]:
+            lines.append("No items in this order.")
+        for item in order["items"]:
+            if type(item) is not dict or any(
+                type(item.get(field)) is not int
+                for field in ("id", "order", "dish", "quantity")
+            ) or type(item.get("dish_name")) is not str:
+                raise ApiError("Incompatible server response.")
+            lines.extend([
+                "",
+                f"Item ID:   {item['id']}",
+                f"Order ID:  {item['order']}",
+                f"Dish ID:   {item['dish']}",
+                f"Dish name: {safe_text(item['dish_name'])}",
+                f"Quantity:  {item['quantity']}",
+            ])
+        records.append(lines)
+    return records
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -67,12 +102,18 @@ def run(server: str) -> int:
             "id": int, "number": int,
         }), "No tables available.")
 
+    def show_orders() -> None:
+        print("\nLoading orders...")
+        show_records("Orders", _order_records(client.list_orders()),
+                     "No orders available.")
+
     menu = (
         MenuBuilder(MenuHeader("SafeServe"))
         .with_entry("Logout", logout)
         .with_entry("Exit", exit_app)
         .with_entry("Dishes", show_dishes)
         .with_entry("Tables", show_tables)
+        .with_entry("Orders", show_orders)
         .build()
     )
     result = 0
@@ -104,14 +145,15 @@ def run(server: str) -> int:
                 show_panel("SAFESERVE / WORKSPACE", [
                     "Authenticated | Read-only restaurant screens",
                     f"SESSION   {choices[0]:<14} {choices[1]}",
-                    f"BROWSE    {choices[2]:<14} {choices[3]}",
+                    f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
+                    f"{choices[4]}",
                     "Enter a number and press Enter.",
-                    "2 / 3 reload live data. Ctrl+C or EOF exits.",
+                    "2 / 3 / 4 reload live data. Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
-                    show_error("Invalid choice. Enter 0, 1, 2 or 3.")
+                    show_error("Invalid choice. Enter 0, 1, 2, 3 or 4.")
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
                 except AccessDeniedError:
