@@ -1,13 +1,16 @@
 """Command-line entry point for SafeServe."""
 
 import argparse
+from collections.abc import Sequence
 
 from safeserve_tui.app import run
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="SafeServe terminal client")
-    parser.add_argument("--server", required=True, help="Backend HTTP(S) address")
+    parser.add_argument(
+        "--server", required=True, help="Backend HTTP(S) address",
+    )
     arguments = parser.parse_args(argv)
     try:
         return run(arguments.server)

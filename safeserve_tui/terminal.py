@@ -3,6 +3,7 @@
 import getpass
 import sys
 import warnings
+from collections.abc import Iterable
 
 
 class InputCancelled(Exception):
@@ -13,7 +14,7 @@ class PasswordInputUnavailable(Exception):
     """The terminal cannot hide password input."""
 
 
-def read_text(prompt=""):
+def read_text(prompt: str = "") -> str:
     """Read text exactly as entered."""
     try:
         return input(prompt)
@@ -21,19 +22,23 @@ def read_text(prompt=""):
         raise InputCancelled("Input cancelled.") from error
 
 
-def read_password(prompt="Password: "):
+def read_password(prompt: str = "Password: ") -> str:
     """Read a password only when hidden input is available."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             return getpass.getpass(prompt)
     except getpass.GetPassWarning as error:
-        raise PasswordInputUnavailable("Hidden password input unavailable.") from error
+        raise PasswordInputUnavailable(
+            "Hidden password input unavailable.",
+        ) from error
     except (EOFError, KeyboardInterrupt) as error:
         raise InputCancelled("Input cancelled.") from error
 
 
-def show_items(items, empty_message="No items available."):
+def show_items(
+    items: Iterable[object], empty_message: object = "No items available.",
+) -> None:
     """Print each item in its original order."""
     shown = False
     for item in items:
@@ -43,6 +48,6 @@ def show_items(items, empty_message="No items available."):
         print(empty_message)
 
 
-def show_error(message):
+def show_error(message: object) -> None:
     """Write an error message to stderr."""
     print(f"Error: {message}", file=sys.stderr)

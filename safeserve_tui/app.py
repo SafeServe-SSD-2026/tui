@@ -1,23 +1,30 @@
 """Interactive login and authenticated application menu."""
 
-from safeserve_tui.api import ApiClient, ApiError
+from safeserve_tui.api import ApiClient, ApiError, ServiceUnavailableError
 from safeserve_tui.menu import MenuBuilder, MenuHeader
 from safeserve_tui.terminal import (
-    InputCancelled, PasswordInputUnavailable, read_password, read_text, show_error,
+    InputCancelled,
+    PasswordInputUnavailable,
+    read_password,
+    read_text,
+    show_error,
 )
 
 
-def run(server):
+def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
 
-    def exit_app():
+    def exit_app() -> None:
         nonlocal exiting
         exiting = True
 
-    menu = (MenuBuilder(MenuHeader("SafeServe"))
-            .with_entry("Logout", client.logout)
-            .with_entry("Exit", exit_app).build())
+    menu = (
+        MenuBuilder(MenuHeader("SafeServe"))
+        .with_entry("Logout", client.logout)
+        .with_entry("Exit", exit_app)
+        .build()
+    )
     result = 0
     try:
         while not exiting:
@@ -26,8 +33,14 @@ def run(server):
                 password = read_password()
                 try:
                     client.login(username, password)
+                except ServiceUnavailableError:
+                    show_error(
+                        "Login failed. Service unavailable; please try again.",
+                    )
                 except ApiError:
-                    show_error("Login failed. Check credentials and server, then retry.")
+                    show_error(
+                        "Login failed. Request rejected; please try again.",
+                    )
                 finally:
                     del password
             else:
@@ -37,7 +50,10 @@ def run(server):
                 except ValueError:
                     show_error("Invalid choice. Enter 0 or 1.")
                 except ApiError:
-                    show_error("Remote logout failed; local authentication was cleared.")
+                    show_error(
+                        "Remote logout failed; "
+                        "local authentication was cleared.",
+                    )
     except (InputCancelled, KeyboardInterrupt):
         print("Session ended.")
     except PasswordInputUnavailable:
@@ -48,6 +64,8 @@ def run(server):
             try:
                 client.logout()
             except (ApiError, KeyboardInterrupt):
-                show_error("Remote logout failed; local authentication was cleared.")
+                show_error(
+                    "Remote logout failed; local authentication was cleared.",
+                )
                 result = 1
     return result

@@ -21,9 +21,15 @@ def io(monkeypatch):
     reader = Mock(side_effect=["user", "1"])
     password = Mock(return_value="private-password")
     send = Mock(return_value=response())
+    send.sessions = []
+
+    def transmit(session, request, **kwargs):
+        send.sessions.append(session)
+        return send(request, **kwargs)
+
     monkeypatch.setattr("builtins.input", reader)
     monkeypatch.setattr("getpass.getpass", password)
-    monkeypatch.setattr(requests.Session, "send", send)
+    monkeypatch.setattr(requests.Session, "send", transmit)
     return reader, password, send
 
 
@@ -110,6 +116,27 @@ def test_cli_server_argument_runs_application(io):
     assert io[2].call_count == 2
 
 
+@pytest.mark.parametrize("status, message", [
+    (503, "Service unavailable"),
+    (400, "Request rejected"),
+    (401, "Request rejected"),
+    (403, "Request rejected"),
+])
+def test_login_failure_distinguishes_service_from_rejection(
+    io, capsys, status, message,
+):
+    reader, _, send = io
+    reader.side_effect = ["user", "user", "1"]
+    send.side_effect = [response(status), response(), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert message in output.err
+    assert "credentials" not in output.err.lower()
+    assert output.out.count("0) Logout") == 1
+    assert "Authorization" not in send.call_args_list[1].args[0].headers
+    assert send.call_args.args[0].headers["Authorization"] == "Token private-token"
+
+
 # Stress tests: repeated failures, interrupted input, and cleanup errors.
 
 def test_repeated_login_and_navigation_errors_do_not_expose_secrets(io, capsys):
@@ -158,3 +185,51 @@ def test_stress_logout_failure_never_restores_token(io, capsys, choice, problem)
     output = capsys.readouterr()
     assert "private-token" not in output.out + output.err
     assert "Traceback" not in output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.mark.parametrize("failure", [
+    requests.Timeout("private-password private-token\x1b[31m"),
+    requests.ConnectionError("private-password private-token\ninternal host"),
+    400, 401, 403, 503,
+])
+def test_stress_hostile_login_failure_then_success(io, capsys, failure):
+    reader, _, send = io
+    reader.side_effect = ["user", "user", "0", EOFError()]
+    if isinstance(failure, int):
+        failed = response(failure)
+        failed._content = json.dumps({
+            "detail": "private-password private-token\x1b[31m\ninternal host",
+        }).encode()
+    else:
+        failed = failure
+    send.side_effect = [failed, response(), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    unavailable = not isinstance(failure, int) or failure == 503
+    expected = "Service unavailable" if unavailable else "Request rejected"
+    assert expected in output.err
+    assert output.out.count("0) Logout") == 1
+    assert "Session ended" in output.out
+    for forbidden in ("private-password", "private-token", "\x1b", "internal host"):
+        assert forbidden not in output.out + output.err
+    assert "Authorization" not in send.call_args_list[1].args[0].headers
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+def test_stress_interrupted_login_request_clears_cookies(io, capsys):
+    _, _, send = io
+
+    def interrupted(*args, **kwargs):
+        send.sessions[-1].cookies.set("sessionid", "private-cookie")
+        raise KeyboardInterrupt
+
+    send.side_effect = interrupted
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Session ended" in output.out
+    assert "private-cookie" not in output.out + output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
