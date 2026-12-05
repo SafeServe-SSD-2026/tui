@@ -84,3 +84,66 @@ def test_text_default_prompt(scripted_input):
     reader = scripted_input(["  café  "])
     assert read_text() == "  café  "
     reader.assert_called_once_with("")
+
+
+
+@pytest.mark.parametrize("columns", [20, 40, 80])
+def test_panel_fits_terminal_without_losing_text(monkeypatch, capsys, columns):
+    import os
+    from safeserve_tui import terminal
+
+    monkeypatch.setattr(terminal, "get_terminal_size",
+                        Mock(return_value=os.terminal_size((columns, 24))),
+                        raising=False)
+    terminal.show_panel("SafeServe", ["a" * 100, "", "  Caffè  "])
+    lines = capsys.readouterr().out.splitlines()
+    assert all(len(line) <= columns for line in lines)
+    assert sum(line.count("a") for line in lines) == 102
+    assert "Caffè" in "".join(lines)
+    assert lines[0].startswith("+") and lines[-1].startswith("+")
+
+
+def test_resource_cards_include_count_and_empty_state(capsys):
+    from safeserve_tui import terminal
+
+    terminal.show_records("Tables", [["id:        9", "number:    7"],
+                                    ["id:        0", "number:    2"]],
+                          "No tables available.")
+    output = capsys.readouterr().out
+    assert "TABLES" in output and "Records: 2" in output
+    assert output.index("id:        9") < output.index("id:        0")
+    assert "Select this screen again to refresh." in output
+    terminal.show_records("Tables", [], "No tables available.")
+    output = capsys.readouterr().out
+    assert "Records: 0" in output and "No tables available." in output
+
+
+
+@pytest.mark.parametrize("columns", [0, 1, 5, 6, 12])
+def test_tiny_panels_escape_controls_without_losing_text(
+    monkeypatch, capsys, columns,
+):
+    import os
+    from safeserve_tui import terminal
+
+    monkeypatch.setattr(terminal, "get_terminal_size",
+                        Mock(return_value=os.terminal_size((columns, 24))))
+    terminal.show_panel("T", iter(["\x1b[31m\r\n\u202e", "", "x" * 80]))
+    lines = capsys.readouterr().out.splitlines()
+    assert all(len(line) <= max(1, columns) for line in lines)
+    assert sum(line.count("x") for line in lines) == 81
+    assert all(char.isprintable() or char == "\n"
+               for char in "\n".join(lines))
+
+
+def test_panel_preserves_spaces_in_values(monkeypatch, capsys):
+    import os
+    from safeserve_tui import terminal
+
+    monkeypatch.setattr(terminal, "get_terminal_size",
+                        Mock(return_value=os.terminal_size((20, 24))))
+    value = "  A  " * 20
+    terminal.show_panel("T", [value])
+    lines = capsys.readouterr().out.splitlines()[3:-1]
+    assert sum(line.count("A") for line in lines) == 20
+    assert lines[0].startswith("|   A    A")

@@ -1,43 +1,125 @@
 """Interactive login and authenticated application menu."""
 
-from safeserve_tui.api import ApiClient, ApiError
+from safeserve_tui.api import (
+    AccessDeniedError,
+    ApiClient,
+    ApiError,
+    AuthenticationError,
+    ServiceUnavailableError,
+)
 from safeserve_tui.menu import MenuBuilder, MenuHeader
 from safeserve_tui.terminal import (
-    InputCancelled, PasswordInputUnavailable, read_password, read_text, show_error,
+    InputCancelled,
+    PasswordInputUnavailable,
+    read_password,
+    read_text,
+    safe_text,
+    show_error,
+    show_panel,
+    show_records,
 )
 
 
-def run(server):
+def _resource_records(
+    items: list[dict[str, object]], fields: dict[str, type],
+) -> list[list[str]]:
+    lines = []
+    for item in items:
+        if any(
+            type(item.get(field)) is not kind
+            for field, kind in fields.items()
+        ):
+            raise ApiError("Incompatible server response.")
+        lines.append([
+            f"{field + ':':<11}{safe_text(item[field])}" for field in fields
+        ])
+    return lines
+
+
+def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
 
-    def exit_app():
+    def exit_app() -> None:
         nonlocal exiting
         exiting = True
 
-    menu = (MenuBuilder(MenuHeader("SafeServe"))
-            .with_entry("Logout", client.logout)
-            .with_entry("Exit", exit_app).build())
+    def logout() -> None:
+        try:
+            client.logout()
+        except ApiError:
+            show_error(
+                "Remote logout failed; local authentication was cleared.",
+            )
+        else:
+            print("\n[OK] Signed out. Returning to sign in.")
+
+    def show_dishes() -> None:
+        print("\nLoading dishes...")
+        show_records("Dishes", _resource_records(client.list_dishes(), {
+            "id": int, "name": str, "category": str,
+            "price": int, "available": bool,
+        }), "No dishes available.")
+
+    def show_tables() -> None:
+        print("\nLoading tables...")
+        show_records("Tables", _resource_records(client.list_tables(), {
+            "id": int, "number": int,
+        }), "No tables available.")
+
+    menu = (
+        MenuBuilder(MenuHeader("SafeServe"))
+        .with_entry("Logout", logout)
+        .with_entry("Exit", exit_app)
+        .with_entry("Dishes", show_dishes)
+        .with_entry("Tables", show_tables)
+        .build()
+    )
     result = 0
     try:
         while not exiting:
             if not client.authenticated:
+                show_panel("SAFESERVE / SIGN IN", [
+                    "Welcome back.",
+                    "Password stays hidden. Ctrl+C or EOF exits.",
+                ])
                 username = read_text("Username: ")
                 password = read_password()
                 try:
                     client.login(username, password)
+                    print("\n[OK] Signed in.")
+                except ServiceUnavailableError:
+                    show_error(
+                        "Login failed. Service unavailable; please try again.",
+                    )
                 except ApiError:
-                    show_error("Login failed. Check credentials and server, then retry.")
+                    show_error(
+                        "Login failed. Request rejected; please try again.",
+                    )
                 finally:
                     del password
             else:
-                print(menu.render(), end="")
+                choices = menu.render().splitlines()[1:]
+                print()
+                show_panel("SAFESERVE / WORKSPACE", [
+                    "Authenticated | Read-only restaurant screens",
+                    f"SESSION   {choices[0]:<14} {choices[1]}",
+                    f"BROWSE    {choices[2]:<14} {choices[3]}",
+                    "Enter a number and press Enter.",
+                    "2 / 3 reload live data. Ctrl+C or EOF exits.",
+                ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
-                    show_error("Invalid choice. Enter 0 or 1.")
+                    show_error("Invalid choice. Enter 0, 1, 2 or 3.")
+                except AuthenticationError:
+                    show_error("Authentication required. Please log in again.")
+                except AccessDeniedError:
+                    show_error("Access denied.")
+                except ServiceUnavailableError:
+                    show_error("Service unavailable; please try again.")
                 except ApiError:
-                    show_error("Remote logout failed; local authentication was cleared.")
+                    show_error("Request rejected or incompatible response.")
     except (InputCancelled, KeyboardInterrupt):
         print("Session ended.")
     except PasswordInputUnavailable:
@@ -48,6 +130,10 @@ def run(server):
             try:
                 client.logout()
             except (ApiError, KeyboardInterrupt):
-                show_error("Remote logout failed; local authentication was cleared.")
+                show_error(
+                    "Remote logout failed; local authentication was cleared.",
+                )
                 result = 1
+    if exiting:
+        print("Goodbye.")
     return result

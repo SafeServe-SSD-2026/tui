@@ -1,5 +1,6 @@
 """HTTP transport for the SafeServe terminal client."""
 
+from typing import Any
 from urllib.parse import urlsplit
 
 import requests
@@ -23,7 +24,7 @@ class ServiceUnavailableError(ApiError):
     """The service could not be reached or failed."""
 
 
-def _payload_strings(payload):
+def _payload_strings(payload: object) -> list[str]:
     if isinstance(payload, str):
         return [payload] if payload else []
     if isinstance(payload, dict):
@@ -38,13 +39,19 @@ def _payload_strings(payload):
     return strings
 
 
-def _validation_message(data, payload, token=None):
+def _validation_message(
+    data: object, payload: object, token: str | None = None,
+) -> str:
     if not isinstance(data, dict):
         return "Request rejected."
     secrets = _payload_strings([payload, token])
     messages = []
     for field, errors in data.items():
-        if not isinstance(field, str) or not field.strip() or not field.isprintable():
+        if (
+            not isinstance(field, str)
+            or not field.strip()
+            or not field.isprintable()
+        ):
             continue
         if field == "detail" and payload is None:
             continue
@@ -67,7 +74,7 @@ def _validation_message(data, payload, token=None):
 class ApiClient:
     """Send HTTP requests to one backend address."""
 
-    def __init__(self, base_url):
+    def __init__(self, base_url: str) -> None:
         if not isinstance(base_url, str):
             raise ValueError("Invalid backend address.")
         try:
@@ -90,14 +97,14 @@ class ApiClient:
         self._session = requests.Session()
 
     @property
-    def authenticated(self):
+    def authenticated(self) -> bool:
         return "Authorization" in self._session.headers
 
-    def _clear_authentication(self):
+    def _clear_authentication(self) -> None:
         self._session.headers.pop("Authorization", None)
         self._session.cookies.clear()
 
-    def login(self, username, password):
+    def login(self, username: object, password: object) -> None:
         self._clear_authentication()
         data = self._request("POST", "api/v1/auth/login/", {
             "username": username, "password": password,
@@ -105,30 +112,39 @@ class ApiClient:
         token = data.get("key") if isinstance(data, dict) else None
         if not isinstance(token, str) or not token:
             raise ApiError("Invalid authentication response.")
-        if not token.isascii() or any(not 33 <= ord(char) <= 126 for char in token):
+        if not token.isascii() or any(
+            not 33 <= ord(char) <= 126 for char in token
+        ):
             raise ApiError("Invalid authentication response.")
         self._session.headers["Authorization"] = f"Token {token}"
 
-    def _read_resource_list(self, path):
+    def _read_resource_list(self, path: str) -> list[dict[str, Any]]:
         data = self._request("GET", path, requires_auth=True)
-        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+        if not isinstance(data, list) or any(
+            not isinstance(item, dict) for item in data
+        ):
             raise ApiError("Invalid server response.")
         return data
 
-    def list_dishes(self):
+    def list_dishes(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/dishes/")
 
-    def list_tables(self):
+    def list_tables(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/tables/")
 
-    def logout(self):
+    def logout(self) -> None:
         try:
             if self.authenticated:
-                self._request("POST", "api/v1/auth/logout/", requires_auth=True)
+                self._request(
+                    "POST", "api/v1/auth/logout/", requires_auth=True,
+                )
         finally:
             self._clear_authentication()
 
-    def _request(self, method, path, payload=None, *, requires_auth=False):
+    def _request(
+        self, method: str, path: str, payload: object = None,
+        *, requires_auth: bool = False,
+    ) -> Any:
         if requires_auth and not self.authenticated:
             raise AuthenticationError("Authentication required.")
         url = f"{self._base_url}/{path.lstrip('/')}"
@@ -159,7 +175,9 @@ class ApiClient:
                 data = response.json()
             except ValueError:
                 data = None
-            token = self._session.headers.get("Authorization", "").removeprefix("Token ")
+            token = self._session.headers.get(
+                "Authorization", "",
+            ).removeprefix("Token ")
             raise ApiError(_validation_message(data, payload, token))
         if status >= 300:
             raise ApiError("Request rejected.")

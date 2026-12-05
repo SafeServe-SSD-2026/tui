@@ -2,7 +2,7 @@
 
 Python terminal client for SafeServe with token login, an authenticated menu,
 and backend resource reads. Domain validation belongs to the backend.
-Restaurant screens and order workflows are not implemented yet.
+Read-only dish and table screens are available; orders are not implemented.
 
 ## Installation
 
@@ -136,7 +136,7 @@ The client returns all received objects unchanged, including unavailable dishes,
 and leaves restaurant domain validation to the backend.
 
 
-## Run the application against the local backend
+## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
 
@@ -161,11 +161,34 @@ poetry run python -m safeserve_tui --server http://127.0.0.1:8000
 Sign in using an existing active account. If the local demo account was created
 with the values documented in `auth_demo.py`, use username `auth-demo` and
 password `Maple!83-Cloud#61` (public local demo credentials only).
-The shell does not require restaurant group membership or create accounts.
+An active account must belong to `managers` or `waiters` to read restaurant
+data; otherwise reads show `Access denied.` Existing lists may be empty.
+No account or restaurant data is created by this walkthrough.
+
+Demo: choose `2) Dishes`, `3) Tables`, then `2) Dishes` again. Each selection
+reloads backend data and returns to the menu. Verify HTTP 200 in terminal 1:
+`GET /api/v1/restaurant/dishes/` and `GET /api/v1/restaurant/tables/`.
 
 After login, choose `0) Logout`: the username prompt should return. Log in again,
 then choose `1) Exit`: the process should end after attempting remote logout.
 Try an invalid menu choice to see the menu again. EOF or Ctrl+C also exits.
 Passwords stay hidden. A failed login allows another attempt; a failed remote
 logout reports an error while local authentication remains cleared.
-`--server` is mandatory. The shell currently offers only logout and exit.
+`--server` is mandatory. The application uses real HTTP and backend data;
+only automated tests simulate network I/O. There is no application demo data.
+Dishes show id, name, category, price and available, including unavailable
+dishes; tables show id and number. Both keep server order. Prices remain
+received integers without currency or conversion. Empty lists are explicit.
+Incompatible fields are rejected and nonprintable characters are escaped.
+A 401 returns to login; a 403 keeps authentication. To show recovery, stop
+the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
+
+
+## Terminal presentation
+
+Sign-in and workspace panels separate session actions from resource reads.
+Dish and table screens show a record count and aligned fields in cards,
+with explicit empty states and a refresh hint. Content wraps to the terminal
+width without truncating values. The interface uses plain ASCII frames,
+preserves scrollback, and needs no color support or extra dependencies.
+Menu numbers, HTTP requests, permissions and cleanup are unchanged.
