@@ -5,6 +5,7 @@ from safeserve_tui.api import (
     ApiClient,
     ApiError,
     AuthenticationError,
+    InvalidResponseError,
     ServiceUnavailableError,
 )
 from safeserve_tui.menu import MenuBuilder, MenuHeader
@@ -71,6 +72,24 @@ def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
     return records
 
 
+def _read_integer(label: str) -> int | None:
+    while True:
+        value = read_text(f"{label}: ")
+        if value == "":
+            return None
+        try:
+            return int(value)
+        except ValueError:
+            show_error("Enter an integer, or leave empty to cancel.")
+
+
+def _unconfirmed_order(reason: str) -> None:
+    show_error(
+        f"{reason} Outcome unconfirmed. "
+        "Consult 4) Orders before trying again.",
+    )
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -107,6 +126,36 @@ def run(server: str) -> int:
         show_records("Orders", _order_records(client.list_orders()),
                      "No orders available.")
 
+    def open_order() -> None:
+        show_panel("OPEN ORDER", [
+            "Enter Table ID and Seats as integers.",
+            "Leave either field empty to cancel and return to the menu.",
+        ])
+        table = _read_integer("Table ID")
+        if table is None:
+            print("Order opening cancelled.")
+            return
+        seats = _read_integer("Seats")
+        if seats is None:
+            print("Order opening cancelled.")
+            return
+        try:
+            order = client.create_order(table, seats)
+        except ServiceUnavailableError:
+            _unconfirmed_order("Service unavailable.")
+        except InvalidResponseError:
+            _unconfirmed_order("Incompatible server response.")
+        except KeyboardInterrupt:
+            _unconfirmed_order("Request interrupted.")
+            raise
+        else:
+            show_panel("ORDER OPENED", [
+                "Order opened.",
+                f"Table ID: {order['table']}",
+                f"Seats: {order['seats']}",
+                "Select 4) Orders to consult orders.",
+            ])
+
     menu = (
         MenuBuilder(MenuHeader("SafeServe"))
         .with_entry("Logout", logout)
@@ -114,6 +163,7 @@ def run(server: str) -> int:
         .with_entry("Dishes", show_dishes)
         .with_entry("Tables", show_tables)
         .with_entry("Orders", show_orders)
+        .with_entry("Open order", open_order)
         .build()
     )
     result = 0
@@ -143,17 +193,19 @@ def run(server: str) -> int:
                 choices = menu.render().splitlines()[1:]
                 print()
                 show_panel("SAFESERVE / WORKSPACE", [
-                    "Authenticated | Read-only restaurant screens",
+                    "Authenticated | Restaurant workspace",
                     f"SESSION   {choices[0]:<14} {choices[1]}",
                     f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
                     f"{choices[4]}",
+                    f"CREATE    {choices[5]}",
                     "Enter a number and press Enter.",
-                    "2 / 3 / 4 reload live data. Ctrl+C or EOF exits.",
+                    "2 / 3 / 4 reload live data. 5 opens an order.",
+                    "Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
-                    show_error("Invalid choice. Enter 0, 1, 2, 3 or 4.")
+                    show_error("Invalid choice. Enter 0, 1, 2, 3, 4 or 5.")
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
                 except AccessDeniedError:

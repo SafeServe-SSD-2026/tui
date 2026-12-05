@@ -1,8 +1,9 @@
 # SafeServe TUI
 
 Python terminal client for SafeServe with token login, an authenticated menu,
-and backend resource reads. Domain validation belongs to the backend.
-Read-only dish, table and order screens are available.
+backend resource reads, and order opening. Domain validation belongs to
+the backend. Dish, table and order screens remain read-only; a separate
+action opens an order.
 
 ## Installation
 
@@ -159,6 +160,39 @@ terminal controls, retry and interruption cleanup. They do not prove a live
 authenticated backend flow.
 
 
+## Open an order
+
+Choose `5) Open order` after login. Enter `Table ID` (the backend ID, not
+its displayed table number), then `Seats`. Leaving either field empty cancels
+and returns to the menu without sending a request. Non-integer input repeats
+only that field. Integer parsing does not check ranges, table existence or
+whether a table already has an order; those rules belong to the backend.
+
+`ApiClient.create_order(table, seats)` sends one authenticated POST to
+`/api/v1/restaurant/orders/` with JSON `{"table": table, "seats": seats}`.
+It does not fetch tables or orders before sending. The backend permits
+`managers` and `waiters` to open orders. A missing local token prevents any
+network request.
+
+Confirmation requires HTTP 201 and an object with integer `table` and `seats`
+fields; booleans are rejected. The creation response has no order ID, items
+or total. The confirmation shows only Table ID and Seats, then returns to the
+menu. Select `4) Orders` to consult orders; no ID is inferred from a list.
+
+A 401 returns to sign in, while a 403 preserves authentication. Rejections
+remain distinct from service failures. Timeouts, connection failures,
+unexpected success/redirect statuses and incompatible responses leave the
+outcome unconfirmed: the backend may already have created the order.
+Consult `4) Orders` before trying again. An interrupted POST reports the same
+uncertainty and exits with session cleanup. The client never retries the POST
+automatically. EOF or Ctrl+C during input exits with the usual cleanup.
+
+Creation tests use the real API client, request preparation, menu and shell
+with simulated network and terminal I/O. They cover cancellation, syntax
+correction, server rejections, authentication, unconfirmed outcomes,
+adversarial response types, secret-safe output and session cleanup. They do
+not create real accounts or restaurant data or prove a live backend flow.
+
 ## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
@@ -211,9 +245,10 @@ the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
 
 ## Terminal presentation
 
-Sign-in and workspace panels separate session actions from resource reads.
+Sign-in and workspace panels separate session actions, resource reads
+and order opening.
 Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Menu numbers, HTTP requests, permissions and cleanup are unchanged.
+Choices 0 through 4 retain their actions; choice 5 opens an order.

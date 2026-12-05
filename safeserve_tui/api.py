@@ -12,6 +12,10 @@ class ApiError(Exception):
     """The server rejected a request or returned an invalid response."""
 
 
+class InvalidResponseError(ApiError):
+    """The response cannot confirm the requested operation."""
+
+
 class AuthenticationError(ApiError):
     """The request needs authentication."""
 
@@ -135,6 +139,18 @@ class ApiClient:
     def list_orders(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/orders/")
 
+    def create_order(self, table: int, seats: int) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/orders/",
+            {"table": table, "seats": seats}, requires_auth=True,
+            expected_status=201,
+        )
+        if not isinstance(data, dict) or any(
+            type(data.get(field)) is not int for field in ("table", "seats")
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
     def logout(self) -> None:
         try:
             if self.authenticated:
@@ -146,7 +162,7 @@ class ApiClient:
 
     def _request(
         self, method: str, path: str, payload: object = None,
-        *, requires_auth: bool = False,
+        *, requires_auth: bool = False, expected_status: int | None = None,
     ) -> Any:
         if requires_auth and not self.authenticated:
             raise AuthenticationError("Authentication required.")
@@ -182,6 +198,11 @@ class ApiClient:
                 "Authorization", "",
             ).removeprefix("Token ")
             raise ApiError(_validation_message(data, payload, token))
+        if (
+            expected_status is not None and status < 400
+            and status != expected_status
+        ):
+            raise InvalidResponseError("Invalid server response.")
         if status >= 300:
             raise ApiError("Request rejected.")
         if status == 204:
@@ -189,4 +210,4 @@ class ApiClient:
         try:
             return response.json()
         except ValueError:
-            raise ApiError("Invalid server response.") from None
+            raise InvalidResponseError("Invalid server response.") from None
