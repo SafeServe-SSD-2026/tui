@@ -182,3 +182,13 @@ received integers without currency or conversion. Empty lists are explicit.
 Incompatible fields are rejected and nonprintable characters are escaped.
 A 401 returns to login; a 403 keeps authentication. To show recovery, stop
 the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
+
+
+## Terminal presentation
+
+Sign-in and workspace panels separate session actions from resource reads.
+Dish and table screens show a record count and aligned fields in cards,
+with explicit empty states and a refresh hint. Content wraps to the terminal
+width without truncating values. The interface uses plain ASCII frames,
+preserves scrollback, and needs no color support or extra dependencies.
+Menu numbers, HTTP requests, permissions and cleanup are unchanged.

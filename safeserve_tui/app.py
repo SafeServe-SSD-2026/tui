@@ -15,13 +15,14 @@ from safeserve_tui.terminal import (
     read_text,
     safe_text,
     show_error,
-    show_items,
+    show_panel,
+    show_records,
 )
 
 
-def _resource_lines(
+def _resource_records(
     items: list[dict[str, object]], fields: dict[str, type],
-) -> list[str]:
+) -> list[list[str]]:
     lines = []
     for item in items:
         if any(
@@ -29,9 +30,9 @@ def _resource_lines(
             for field, kind in fields.items()
         ):
             raise ApiError("Incompatible server response.")
-        lines.append(" | ".join(
-            f"{field}: {safe_text(item[field])}" for field in fields
-        ))
+        lines.append([
+            f"{field + ':':<11}{safe_text(item[field])}" for field in fields
+        ])
     return lines
 
 
@@ -50,15 +51,19 @@ def run(server: str) -> int:
             show_error(
                 "Remote logout failed; local authentication was cleared.",
             )
+        else:
+            print("\n[OK] Signed out. Returning to sign in.")
 
     def show_dishes() -> None:
-        show_items(_resource_lines(client.list_dishes(), {
+        print("\nLoading dishes...")
+        show_records("Dishes", _resource_records(client.list_dishes(), {
             "id": int, "name": str, "category": str,
             "price": int, "available": bool,
         }), "No dishes available.")
 
     def show_tables() -> None:
-        show_items(_resource_lines(client.list_tables(), {
+        print("\nLoading tables...")
+        show_records("Tables", _resource_records(client.list_tables(), {
             "id": int, "number": int,
         }), "No tables available.")
 
@@ -74,10 +79,15 @@ def run(server: str) -> int:
     try:
         while not exiting:
             if not client.authenticated:
+                show_panel("SAFESERVE / SIGN IN", [
+                    "Welcome back.",
+                    "Password stays hidden. Ctrl+C or EOF exits.",
+                ])
                 username = read_text("Username: ")
                 password = read_password()
                 try:
                     client.login(username, password)
+                    print("\n[OK] Signed in.")
                 except ServiceUnavailableError:
                     show_error(
                         "Login failed. Service unavailable; please try again.",
@@ -89,7 +99,15 @@ def run(server: str) -> int:
                 finally:
                     del password
             else:
-                print(menu.render(), end="")
+                choices = menu.render().splitlines()[1:]
+                print()
+                show_panel("SAFESERVE / WORKSPACE", [
+                    "Authenticated | Read-only restaurant screens",
+                    f"SESSION   {choices[0]:<14} {choices[1]}",
+                    f"BROWSE    {choices[2]:<14} {choices[3]}",
+                    "Enter a number and press Enter.",
+                    "2 / 3 reload live data. Ctrl+C or EOF exits.",
+                ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
@@ -116,4 +134,6 @@ def run(server: str) -> int:
                     "Remote logout failed; local authentication was cleared.",
                 )
                 result = 1
+    if exiting:
+        print("Goodbye.")
     return result

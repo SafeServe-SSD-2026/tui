@@ -4,6 +4,8 @@ import getpass
 import sys
 import warnings
 from collections.abc import Iterable
+from shutil import get_terminal_size
+from textwrap import TextWrapper
 
 
 class InputCancelled(Exception):
@@ -59,3 +61,36 @@ def safe_text(value: object) -> str:
         char if char.isprintable() else ascii(char)[1:-1]
         for char in str(value)
     )
+
+
+def show_panel(title: str, lines: Iterable[str]) -> None:
+    """Display a plain-text panel, wrapping content without truncation."""
+    width = max(1, min(76, get_terminal_size((80, 24)).columns))
+    framed = width >= 6
+    inner = width - 4 if framed else width
+    wrapper = TextWrapper(
+        width=inner, replace_whitespace=False, drop_whitespace=False,
+        break_on_hyphens=False,
+    )
+    border = "+" + "-" * (width - 2) + "+"
+    if framed:
+        print(border)
+    for line in [title, "", *lines]:
+        for part in wrapper.wrap(safe_text(line)) or [""]:
+            print(f"| {part:<{inner}} |" if framed else part)
+    if framed:
+        print(border)
+
+
+def show_records(
+    title: str, records: list[list[str]], empty_message: str,
+) -> None:
+    """Show ordered resource cards and an explicit empty state."""
+    lines = [f"Records: {len(records)} | Read-only", ""]
+    for index, record in enumerate(records, 1):
+        lines.extend([f"[{index}]", *record, ""])
+    if not records:
+        lines.extend([empty_message, ""])
+    lines.append("Select this screen again to refresh.")
+    print()
+    show_panel(title.upper(), lines)

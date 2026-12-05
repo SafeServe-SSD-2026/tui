@@ -239,8 +239,8 @@ def test_stress_interrupted_login_request_clears_cookies(io, capsys):
 @pytest.fixture(params=[
     ("2", "dishes", {"id": 9, "name": "Soup", "category": "APP",
                      "price": 123, "available": False},
-     "id: 9 | name: Soup | category: APP | price: 123 | available: False"),
-    ("3", "tables", {"id": 9, "number": 7}, "id: 9 | number: 7"),
+     "id:        9"),
+    ("3", "tables", {"id": 9, "number": 7}, "id:        9"),
 ])
 def resource(request):
     return request.param
@@ -261,7 +261,10 @@ def test_resource_reads_reload_and_return_to_menu(io, capsys, resource):
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert f"{choice}) {path.title()}" in output.out
-    assert line + "\n" + line.replace("id: 9", "id: 0") in output.out
+    assert output.out.count(f"Loading {path}...") == 2
+    for field, value in row.items():
+        assert f"{field + ':':<11}{value}" in output.out
+    assert output.out.index(line) < output.out.index("id:        0")
     assert f"No {path} available." in output.out
     assert output.out.count("0) Logout") == 3
     assert output.err == ""
@@ -348,9 +351,13 @@ def test_resource_text_escapes_terminal_controls(io, capsys, field):
     send.side_effect = [response(), resource_response([row]), response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
-    assert "".join(ascii(char)[1:-1] for char in controls) in output.out
+    unwrapped = "".join(
+        line[2:-2].rstrip() for line in output.out.splitlines()
+        if line.startswith("| ")
+    )
+    assert "".join(ascii(char)[1:-1] for char in controls) in unwrapped
     assert all(char.isprintable() or char == "\n" for char in output.out)
-    assert "price: -1" in output.out and output.err == ""
+    assert "price:     -1" in output.out and output.err == ""
     for secret in ("private-password", "private-token"):
         assert secret not in output.out + output.err
 
@@ -400,3 +407,43 @@ def test_resource_request_interruption_preserves_cleanup(io, resource):
     assert send.call_args.args[0].url.endswith("/auth/logout/")
     assert not send.sessions[-1].headers.get("Authorization")
     assert not send.sessions[-1].cookies
+
+
+
+def test_workspace_explains_navigation_without_exposing_identity(io, capsys):
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr().out
+    assert "SAFESERVE / SIGN IN" in output
+    assert "SAFESERVE / WORKSPACE" in output
+    assert "Password stays hidden" in output
+    assert "Authenticated" in output
+    assert "Enter a number and press Enter." in output
+    assert "2 / 3 reload live data" in output
+    assert "Goodbye." in output
+    for secret in ("private-password", "private-token", "backend.example"):
+        assert secret not in output
+
+
+
+def test_interrupted_resource_render_still_cleans_session(
+    io, capsys, monkeypatch, resource,
+):
+    reader, _, send = io
+    choice, path, row, _ = resource
+    reader.side_effect = ["user", choice]
+    send.side_effect = [response(), resource_response([row]), response()]
+    original_print = print
+
+    def interrupt_panel(*args, **kwargs):
+        if args and path.upper() in str(args[0]):
+            raise KeyboardInterrupt
+        original_print(*args, **kwargs)
+
+    monkeypatch.setattr("builtins.print", interrupt_panel)
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Session ended" in output.out
+    assert send.call_args.args[0].url.endswith("/auth/logout/")
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+    assert "private-token" not in output.out + output.err
