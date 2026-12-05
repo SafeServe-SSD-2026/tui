@@ -65,11 +65,12 @@ def test_logout_returns_to_login(io):
 
 def test_invalid_choice_repeats_menu(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "invalid", "-1", "1"]
+    reader.side_effect = ["user", "invalid", "-1", "4", "1"]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
-    assert output.out.count("0) Logout") == 3
-    assert output.err.count("Invalid choice") == 2
+    assert output.out.count("0) Logout") == 4
+    assert output.err.count("Invalid choice") == 3
+    assert "Enter 0, 1, 2 or 3." in output.err
     assert send.call_count == 2
 
 
@@ -231,5 +232,171 @@ def test_stress_interrupted_login_request_clears_cookies(io, capsys):
     output = capsys.readouterr()
     assert "Session ended" in output.out
     assert "private-cookie" not in output.out + output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.fixture(params=[
+    ("2", "dishes", {"id": 9, "name": "Soup", "category": "APP",
+                     "price": 123, "available": False},
+     "id: 9 | name: Soup | category: APP | price: 123 | available: False"),
+    ("3", "tables", {"id": 9, "number": 7}, "id: 9 | number: 7"),
+])
+def resource(request):
+    return request.param
+
+
+def resource_response(data, status=200):
+    result = response(status)
+    result._content = json.dumps(data).encode()
+    return result
+
+
+def test_resource_reads_reload_and_return_to_menu(io, capsys, resource):
+    choice, path, row, line = resource
+    reader, _, send = io
+    reader.side_effect = ["user", choice, choice, "1"]
+    send.side_effect = [response(), resource_response([row, row | {"id": 0}]),
+                        resource_response([]), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert f"{choice}) {path.title()}" in output.out
+    assert line + "\n" + line.replace("id: 9", "id: 0") in output.out
+    assert f"No {path} available." in output.out
+    assert output.out.count("0) Logout") == 3
+    assert output.err == ""
+    for call in send.call_args_list[1:3]:
+        request = call.args[0]
+        assert request.method == "GET" and request.body is None
+        assert request.url.endswith(f"/restaurant/{path}/")
+        assert request.headers["Authorization"] == "Token private-token"
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.mark.parametrize("status, message", [
+    (401, "Authentication required"), (403, "Access denied"),
+    (503, "Service unavailable"), (400, "Request rejected"),
+])
+def test_resource_errors_have_distinct_safe_messages(
+    io, capsys, resource, status, message,
+):
+    choice = resource[0]
+    reader, password, send = io
+    reader.side_effect = ["user", choice] + (
+        ["user", "1"] if status == 401 else ["1"]
+    )
+    replies = [response(), resource_response({
+        "detail": "private-password private-token\x1b[31m",
+    }, status)]
+    send.side_effect = replies + (
+        [response(), response()] if status == 401 else [response()]
+    )
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert message in output.err and "logout failed" not in output.err
+    assert password.call_count == (2 if status == 401 else 1)
+    next_request = send.call_args_list[2].args[0]
+    assert ("Authorization" in next_request.headers) == (status != 401)
+    for secret in ("private-password", "private-token", "\x1b", "Traceback"):
+        assert secret not in output.out + output.err
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+@pytest.mark.parametrize("data", [
+    {}, [None], [{}], [{"id": True, "number": 7}],
+    [{"id": 1, "number": "7"}], [{"id": 1, "number": None}],
+])
+def test_incompatible_resource_response_is_not_empty(io, capsys, data):
+    reader, _, send = io
+    reader.side_effect = ["user", "3", "1"]
+    send.side_effect = [response(), resource_response(data), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected" in output.err
+    assert "No tables" not in output.out and "id:" not in output.out
+    assert "logout failed" not in output.err
+
+
+@pytest.mark.parametrize("field, bad", [
+    ("id", True), ("name", 1), ("category", None),
+    ("price", "123"), ("available", 0),
+])
+def test_bad_dish_fields_never_print_partial_lists(io, capsys, field, bad):
+    reader, _, send = io
+    row = {"id": 1, "name": "Soup", "category": "APP",
+           "price": 123, "available": False}
+    reader.side_effect = ["user", "2", "1"]
+    send.side_effect = [
+        response(), resource_response([row, row | {field: bad}]), response(),
+    ]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected" in output.err and "id:" not in output.out
+
+
+@pytest.mark.parametrize("field", ["name", "category"])
+def test_resource_text_escapes_terminal_controls(io, capsys, field):
+    reader, _, send = io
+    controls = "".join(map(chr, [*range(32), *range(127, 160),
+                                0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]))
+    row = {"id": 0, "name": " Caffè ", "category": "future", "price": -1,
+           "available": False, "extra": "private-password private-token"}
+    row[field] = controls
+    reader.side_effect = ["user", "2", "1"]
+    send.side_effect = [response(), resource_response([row]), response()]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "".join(ascii(char)[1:-1] for char in controls) in output.out
+    assert all(char.isprintable() or char == "\n" for char in output.out)
+    assert "price: -1" in output.out and output.err == ""
+    for secret in ("private-password", "private-token"):
+        assert secret not in output.out + output.err
+
+
+@pytest.mark.parametrize("failure", [403, 503, 422, "invalid JSON",
+                                    requests.Timeout("private-token")])
+def test_resource_failure_then_success(io, capsys, resource, failure):
+    choice, _, row, line = resource
+    reader, _, send = io
+    failed = resource_response({"detail": "private-token"}, failure) if (
+        isinstance(failure, int)
+    ) else failure
+    if isinstance(failed, str):
+        failed = response()
+        failed._content = b"private-token <html>invalid JSON</html>"
+    reader.side_effect = ["user", choice, choice, "1"]
+    send.side_effect = [
+        response(), failed, resource_response([row]), response(),
+    ]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert line in output.out and output.err
+    assert "private-token" not in output.out + output.err
+    assert "logout failed" not in output.err and send.call_count == 4
+
+
+@pytest.mark.parametrize("problem", [EOFError, KeyboardInterrupt])
+def test_resource_input_interruption_preserves_cleanup(
+    io, capsys, resource, problem,
+):
+    choice, _, row, _ = resource
+    reader, _, send = io
+    reader.side_effect = ["user", choice, problem()]
+    send.side_effect = [response(), resource_response([row]), response()]
+    assert app.run("https://backend.example") == 0
+    assert "Session ended" in capsys.readouterr().out
+    assert send.call_count == 3
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+
+
+def test_resource_request_interruption_preserves_cleanup(io, resource):
+    reader, _, send = io
+    reader.side_effect = ["user", resource[0]]
+    send.side_effect = [response(), KeyboardInterrupt(), response()]
+    assert app.run("https://backend.example") == 0
+    assert send.call_args.args[0].url.endswith("/auth/logout/")
     assert not send.sessions[-1].headers.get("Authorization")
     assert not send.sessions[-1].cookies

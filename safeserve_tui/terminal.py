@@ -51,3 +51,11 @@ def show_items(
 def show_error(message: object) -> None:
     """Write an error message to stderr."""
     print(f"Error: {message}", file=sys.stderr)
+
+
+def safe_text(value: object) -> str:
+    """Escape nonprintable characters before displaying untrusted values."""
+    return "".join(
+        char if char.isprintable() else ascii(char)[1:-1]
+        for char in str(value)
+    )
