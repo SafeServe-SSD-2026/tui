@@ -1,11 +1,8 @@
 # SafeServe TUI
 
-Python terminal client for SafeServe. The repository currently contains a
-reusable menu engine and the remaining application skeleton. Interactive
-restaurant workflows and HTTP requests are not implemented yet.
-
-Domain validation belongs to the backend. The client will collect user input,
-send API requests, and display responses.
+Python terminal client for SafeServe with token login, an authenticated menu,
+and backend resource reads. Domain validation belongs to the backend.
+Restaurant screens and order workflows are not implemented yet.
 
 ## Installation
 
@@ -103,11 +100,8 @@ tests/
   test_menu.py
 ```
 
-The menu engine is implemented. The remaining application modules and their
-corresponding test files are placeholders.
-
-An interactive application is not available yet. Current tests require no
-server, database, or credentials.
+The shell connects terminal input, authentication, and the menu builder.
+Current automated tests require no server, database, or credentials.
 
 ## Continuous integration
 
@@ -140,3 +134,38 @@ protected GET requests to `/api/v1/restaurant/dishes/` and
 of objects. Empty lists are accepted; incompatible structures raise `ApiError`.
 The client returns all received objects unchanged, including unavailable dishes,
 and leaves restaurant domain validation to the backend.
+
+
+## Run the application against the local backend
+
+Start the backend in one terminal (keep it running):
+
+```bash
+cd /home/league/Desktop/SecureSoftwareDesign/project/django-backend
+poetry install
+poetry run python manage.py runserver 127.0.0.1:8000
+```
+
+For a fresh backend installation or pending migrations, run
+`poetry run python manage.py migrate` in that backend directory before starting
+the server. Reuse the existing database and accounts; do not reload demo fixtures.
+
+Start the TUI in a second terminal:
+
+```bash
+cd /home/league/Desktop/SecureSoftwareDesign/project/tui
+poetry install
+poetry run python -m safeserve_tui --server http://127.0.0.1:8000
+```
+
+Sign in using an existing active account. If the local demo account was created
+with the values documented in `auth_demo.py`, use username `auth-demo` and
+password `Maple!83-Cloud#61` (public local demo credentials only).
+The shell does not require restaurant group membership or create accounts.
+
+After login, choose `0) Logout`: the username prompt should return. Log in again,
+then choose `1) Exit`: the process should end after attempting remote logout.
+Try an invalid menu choice to see the menu again. EOF or Ctrl+C also exits.
+Passwords stay hidden. A failed login allows another attempt; a failed remote
+logout reports an error while local authentication remains cleared.
+`--server` is mandatory. The shell currently offers only logout and exit.
