@@ -1,9 +1,10 @@
 # SafeServe TUI
 
 Python terminal client for SafeServe with token login, an authenticated menu,
-backend resource reads, order opening, dish addition and item quantity
-changes. Domain validation belongs to the backend. Dish, table and order
-screens remain read-only; separate actions change orders and their rows.
+backend resource reads, dish creation, order opening, dish addition and
+item quantity changes. Domain validation belongs to the backend. Resource
+screens remain read-only; separate actions create dishes and change orders
+and their rows.
 
 ## Installation
 
@@ -277,6 +278,43 @@ with simulated terminal/network I/O, including adversarial responses,
 confirmation loops, secret-safe errors, explicit retries and cleanup. They
 create no real users or restaurant data and do not prove live HTTP or CI.
 
+## Create a dish
+
+Choose `8) Create dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible for all
+authenticated users. Enter Name and Category code as text. The guide lists
+APP (Appetizer), FIR (First Course), MAI (Main Course), DES (Dessert) and
+DRI (Drink). Text is sent exactly as entered, without normalization or local
+category validation. Enter Price as an integer in the API's unit, without
+currency or conversion. Invalid integer syntax repeats only Price; integer
+ranges and all domain rules belong to the backend.
+
+For availability, enter exactly `0` (Unavailable) or `1` (Available). Other
+choices repeat this field without network access. An exactly empty field at
+any step cancels and returns to the workspace without a POST. Price zero and
+unavailable (`False`) are values, not cancellation.
+
+`ApiClient.create_dish(name, category, price, available)` sends one protected
+POST to `/api/v1/restaurant/dishes/` with only these four fields and no prior
+GET. A missing local token prevents network access. Confirmation requires
+HTTP 201 and an object containing exact integer id/price, string name/category
+and boolean available; booleans cannot replace integers. The panel shows all
+five returned fields, safely escaping terminal controls and omitting extras.
+Returned text may reflect backend normalization. Success returns to the
+workspace; choose `2) Dishes` to reload. There is no cache or automatic repeat.
+
+A 401 returns to sign in; a 403 keeps authentication. Other rejections never
+confirm creation. Timeouts, service failures, incompatible responses and an
+interrupted POST leave the outcome unconfirmed: consult `2) Dishes` before
+trying again. The client never retries automatically. An interrupted POST
+then exits with normal session cleanup. EOF or Ctrl+C during input also exits
+with cleanup.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated network and terminal I/O, including adversarial responses, explicit
+retries, secrets and cookie cleanup. They create no real users or restaurant
+data and do not prove live HTTP behavior or remote CI health.
+
 ## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
@@ -330,10 +368,9 @@ the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
 ## Terminal presentation
 
 Sign-in and workspace panels separate session actions, resource reads
-and order actions.
+and creation/order actions.
 Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 6 retain their actions; choice 7 updates an item quantity
-or removes the row after confirmation.
+Choices 0 through 7 retain their actions; choice 8 creates a dish.

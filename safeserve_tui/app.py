@@ -83,10 +83,10 @@ def _read_integer(label: str) -> int | None:
             show_error("Enter an integer, or leave empty to cancel.")
 
 
-def _unconfirmed(reason: str) -> None:
+def _unconfirmed(reason: str, resource: str = "4) Orders") -> None:
     show_error(
         f"{reason} Outcome unconfirmed. "
-        "Consult 4) Orders before trying again.",
+        f"Consult {resource} before trying again.",
     )
 
 
@@ -146,6 +146,57 @@ def run(server: str) -> int:
             "id": int, "name": str, "category": str,
             "price": int, "available": bool,
         }), "No dishes available.")
+
+    def create_dish() -> None:
+        show_panel("CREATE DISH", [
+            "Requires manager permissions (managers group).",
+            "Leave any field empty to cancel and return to the menu.",
+            "Category codes:",
+            "APP - Appetizer | FIR - First Course | MAI - Main Course",
+            "DES - Dessert | DRI - Drink",
+        ])
+        name = read_text("Name: ")
+        if name == "":
+            print("Dish creation cancelled.")
+            return
+        category = read_text("Category code: ")
+        if category == "":
+            print("Dish creation cancelled.")
+            return
+        price = _read_integer("Price")
+        if price is None:
+            print("Dish creation cancelled.")
+            return
+        while True:
+            show_panel("AVAILABILITY", ["0) Unavailable", "1) Available"])
+            choice = read_text("Availability: ")
+            if choice == "":
+                print("Dish creation cancelled.")
+                return
+            if choice in ("0", "1"):
+                available = choice == "1"
+                break
+            show_error("Invalid choice. Enter 0 or 1.")
+        try:
+            dish = client.create_dish(name, category, price, available)
+        except ServiceUnavailableError:
+            _unconfirmed("Dish creation: Service unavailable.", "2) Dishes")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Dish creation: Incompatible server response.",
+                         "2) Dishes")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Dish creation: Request interrupted.", "2) Dishes")
+            raise
+        show_panel("DISH CREATED", [
+            "Dish created.",
+            *_resource_records([dish], {
+                "id": int, "name": str, "category": str,
+                "price": int, "available": bool,
+            })[0],
+            "Select 2) Dishes to consult dishes.",
+        ])
 
     def show_tables() -> None:
         print("\nLoading tables...")
@@ -294,6 +345,7 @@ def run(server: str) -> int:
         .with_entry("Open order", open_order)
         .with_entry("Add dish to order", choose_order)
         .with_entry("Update item quantity", update_item_quantity)
+        .with_entry("Create dish", create_dish)
         .build()
     )
     result = 0
@@ -327,20 +379,21 @@ def run(server: str) -> int:
                     f"SESSION   {choices[0]:<14} {choices[1]}",
                     f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
                     f"{choices[4]}",
-                    f"CREATE    {choices[5]}",
+                    f"CREATE    {choices[5]:<20} {choices[8]}",
                     f"ADD       {choices[6]}",
                     f"UPDATE    {choices[7]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
                     "6 adds a dish to an existing order.",
                     "7 changes an item quantity; zero removes the row.",
+                    "8 creates a dish; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
                     show_error(
-                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, 6 or 7.",
+                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, 6, 7 or 8.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
