@@ -27,7 +27,7 @@ def assert_clean(send, output):
 
 def test_create_order_posts_exact_json_with_token(transport):
     client, send = transport
-    data = {"table": 37, "seats": 4}
+    data = {"id": 91, "table": 37, "seats": 4}
     send.return_value = resource_response(data, 201)
     assert client.create_order(37, 4) == data
     send.assert_called_once()
@@ -36,7 +36,7 @@ def test_create_order_posts_exact_json_with_token(transport):
     assert request.url == "https://backend.example/api/v1/restaurant/orders/"
     assert request.headers["Authorization"] == "Token test-token"
     assert request.headers["Content-Type"] == "application/json"
-    assert json.loads(request.body) == data
+    assert json.loads(request.body) == {"table": 37, "seats": 4}
     assert send.call_args.kwargs["allow_redirects"] is False
 
 
@@ -50,9 +50,9 @@ def test_create_order_without_authentication_never_sends(monkeypatch):
 
 def test_shell_creates_then_preserves_resource_reads(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "5", "37", "4", "2", "3", "4", "1"]
+    reader.side_effect = ["user", "5", "37", "4", "0", "2", "3", "4", "1"]
     send.side_effect = [response(), resource_response({
-        "table": 37, "seats": 4,
+        "id": 91, "table": 37, "seats": 4,
     }, 201), resource_response([]), resource_response([]),
         resource_response([]), response()]
     assert app.run("https://backend.example") == 0
@@ -63,7 +63,7 @@ def test_shell_creates_then_preserves_resource_reads(io, capsys):
     assert "Order opened" in output.out
     assert "Table ID: 37" in output.out and "Seats: 4" in output.out
     assert "4) Orders to consult orders" in output.out
-    assert "Order ID:" not in output.out
+    assert "Order ID: 91" in output.out
     assert output.out.count("0) Logout") == 5
     assert "No dishes available." in output.out
     assert "No tables available." in output.out
@@ -99,15 +99,15 @@ def test_syntax_retries_same_field_without_local_ranges(
 ):
     reader, _, send = io
     reader.side_effect = [
-        "user", "5", "x", str(table), "1.5", str(seats), "1",
+        "user", "5", "x", str(table), "1.5", str(seats), "0", "1",
     ]
     send.side_effect = [response(), resource_response({
-        "table": table, "seats": seats,
+        "id": 91, "table": table, "seats": seats,
     }, 201), response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert output.err.count("Enter an integer") == 2
-    assert [call.args[0] for call in reader.call_args_list[2:-1]] == [
+    assert [call.args[0] for call in reader.call_args_list[2:-2]] == [
         "Table ID: ", "Table ID: ", "Seats: ", "Seats: ",
     ]
     requests_sent = order_requests(send)
@@ -176,7 +176,7 @@ def test_adversarial_creation_requires_an_object(io, capsys, data):
 def test_adversarial_confirmation_requires_exact_integers(
     io, capsys, field, defect,
 ):
-    data = {"table": 37, "seats": 4}
+    data = {"id": 91, "table": 37, "seats": 4}
     if defect == "missing":
         del data[field]
     else:
@@ -194,8 +194,10 @@ def test_adversarial_confirmation_requires_exact_integers(
     assert_clean(send, output)
 
 
-@pytest.mark.parametrize("data", [None, [], {}, {"table": True, "seats": 4},
-                                  {"table": 37, "seats": False}])
+@pytest.mark.parametrize("data", [
+    None, [], {}, {"id": 91, "table": True, "seats": 4},
+    {"id": 91, "table": 37, "seats": False},
+])
 def test_adversarial_client_rejects_bad_confirmation(transport, data):
     from safeserve_tui.api import InvalidResponseError
 
@@ -279,10 +281,12 @@ def test_adversarial_invalid_json_never_confirms(io, capsys):
 @pytest.mark.parametrize("status", [400, 403, 422])
 def test_adversarial_rejection_then_explicit_success(io, capsys, status):
     reader, password, send = io
-    reader.side_effect = ["user", "5", "37", "4", "5", "37", "2", "1"]
+    reader.side_effect = ["user", "5", "37", "4", "5", "37", "2", "0", "1"]
     send.side_effect = [response(), resource_response({
         "seats": ["private-password", "private-token", "\x1b[31m"],
-    }, status), resource_response({"table": 37, "seats": 2}, 201), response()]
+    }, status), resource_response({
+        "id": 91, "table": 37, "seats": 2,
+    }, 201), response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert output.out.count("Order opened.") == 1
@@ -302,19 +306,23 @@ def test_adversarial_rejection_then_explicit_success(io, capsys, status):
 @pytest.mark.parametrize("status", [400, 401, 403, 500, 201])
 def test_adversarial_untrusted_fields_never_reach_output(io, capsys, status):
     reader, _, send = io
-    reader.side_effect = ["user", "5", "37", "4"] + (
-        ["user", "1"] if status == 401 else ["0", EOFError()]
-    )
+    after_response = ["0", EOFError()]
+    if status == 401:
+        after_response = ["user", "1"]
+    elif status == 201:
+        after_response = ["0", "0", EOFError()]
+    reader.side_effect = ["user", "5", "37", "4", *after_response]
     send.side_effect = [response(), resource_response({
         "table": 37, "seats": 4,
-        "id": "private-token", "items": ["private-password"],
+        "id": 91, "items": ["private-password"],
         "total": "\x1b[31m", "detail": "private-cookie internal host",
     }, status)] + ([response(), response()] if status == 401
                   else [response()])
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert ("Order opened" in output.out) == (status == 201)
-    assert "Order ID:" not in output.out and "Total:" not in output.out
+    assert ("Order ID: 91" in output.out) == (status == 201)
+    assert "Total:" not in output.out
     assert len(order_requests(send)) == 1
     assert_clean(send, output)
 
@@ -363,9 +371,9 @@ def test_cli_entry_point_opens_order(io, capsys):
     from safeserve_tui.__main__ import main
 
     reader, _, send = io
-    reader.side_effect = ["user", "5", "37", "4", "1"]
+    reader.side_effect = ["user", "5", "37", "4", "0", "1"]
     send.side_effect = [response(), resource_response({
-        "table": 37, "seats": 4,
+        "id": 91, "table": 37, "seats": 4,
     }, 201), response()]
     assert main(["--server", "https://backend.example"]) == 0
     output = capsys.readouterr()

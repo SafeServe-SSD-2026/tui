@@ -1,9 +1,9 @@
 # SafeServe TUI
 
 Python terminal client for SafeServe with token login, an authenticated menu,
-backend resource reads, and order opening. Domain validation belongs to
-the backend. Dish, table and order screens remain read-only; a separate
-action opens an order.
+backend resource reads, order opening and dish addition. Domain validation
+belongs to the backend. Dish, table and order screens remain read-only;
+separate actions open orders and add dishes.
 
 ## Installation
 
@@ -152,7 +152,8 @@ before displaying any records; incompatible nested data rejects the entire
 response with a safe error. Boolean values cannot stand in for integers.
 Extra fields are preserved by the client and omitted from the screen.
 The screen does not duplicate numeric limits or business relationships.
-There is no cache, order editing, filtering or pagination.
+There is no cache, row modification/removal, order cancellation, filtering
+or pagination.
 
 Order tests exercise the real client and menu with simulated network and
 terminal I/O, including authentication failures, malformed nested responses,
@@ -174,10 +175,14 @@ It does not fetch tables or orders before sending. The backend permits
 `managers` and `waiters` to open orders. A missing local token prevents any
 network request.
 
-Confirmation requires HTTP 201 and an object with integer `table` and `seats`
-fields; booleans are rejected. The creation response has no order ID, items
-or total. The confirmation shows only Table ID and Seats, then returns to the
-menu. Select `4) Orders` to consult orders; no ID is inferred from a list.
+Confirmation requires HTTP 201 and an object with integer `id`, `table` and
+`seats` fields; booleans are rejected. The confirmation shows Order ID,
+Table ID and Seats, then offers `0) Return to menu` and
+`1) Add dish to this order`. Return sends no request. Add passes the returned
+ID directly to the dish addition flow; an invalid choice repeats these
+options without creating another order. No ID is inferred from a list.
+A missing or incompatible ID leaves creation unconfirmed and offers no
+transition. Consult `4) Orders` before trying again.
 
 A 401 returns to sign in, while a 403 preserves authentication. Rejections
 remain distinct from service failures. Timeouts, connection failures,
@@ -192,6 +197,46 @@ with simulated network and terminal I/O. They cover cancellation, syntax
 correction, server rejections, authentication, unconfirmed outcomes,
 adversarial response types, secret-safe output and session cleanup. They do
 not create real accounts or restaurant data or prove a live backend flow.
+
+
+## Add a dish to an order
+
+Choose `6) Add dish to order` and enter Order ID, or select
+`1) Add dish to this order` after opening an order. Both entries share the
+same flow: show Order ID, then ask for Dish ID and Quantity. Invalid integer
+syntax repeats only that field. Empty input cancels without sending a POST;
+the order is kept. Ranges, availability, existence and permissions belong to
+the backend.
+
+`ApiClient.add_order_item(order, dish, quantity)` sends one authenticated POST
+to `/api/v1/restaurant/order-items/` with exactly `order`, `dish`, `quantity`.
+It performs no GET beforehand. Confirmation requires HTTP 201 and an object
+with exact integer `id`, `order`, `dish`, `quantity` fields and string
+`dish_name`; booleans cannot replace integers. Order and dish must match the
+request. Extra fields are omitted from the screen, and terminal controls in
+the dish name are escaped.
+
+The confirmation shows Item ID, Order ID, Dish ID, Dish name and the resulting
+Quantity. Adding an existing dish increments its quantity on the backend;
+the returned quantity can differ from the increment sent. The client does
+not calculate quantities or totals. After success, Return/Add options allow
+another addition to the same order. The ID is retained only inside this flow,
+never across workspace visits, logout or application sessions.
+
+A 401 returns to sign in; a 403 keeps authentication. Other errors return to
+the workspace. Addition errors do not undo or cast doubt on an already
+confirmed creation. Timeout, network/service failure, incompatible responses
+and interruption during the POST leave the addition unconfirmed. Consult
+`4) Orders` before trying again: an automatic retry could duplicate the
+increment, so the client never retries. An interrupted POST then exits with
+session cleanup. EOF or Ctrl+C during input also exits with cleanup.
+
+Tests use real request preparation, client, menu and shell with simulated
+network and terminal I/O. They cover both entries, repeated additions,
+returned IDs and quantities, cancellation, invalid input, errors, malformed
+responses, terminal controls, secrets, no retries and session isolation.
+They do not prove live HTTP behavior, backend order/dish uniqueness or backend
+CI health, and create no real users or restaurant data.
 
 ## Live demo: backend and TUI in two terminals
 
@@ -246,9 +291,9 @@ the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
 ## Terminal presentation
 
 Sign-in and workspace panels separate session actions, resource reads
-and order opening.
+and order actions.
 Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 4 retain their actions; choice 5 opens an order.
+Choices 0 through 5 retain their actions; choice 6 adds a dish to an order.

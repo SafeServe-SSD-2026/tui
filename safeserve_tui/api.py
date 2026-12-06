@@ -146,7 +146,26 @@ class ApiClient:
             expected_status=201,
         )
         if not isinstance(data, dict) or any(
-            type(data.get(field)) is not int for field in ("table", "seats")
+            type(data.get(field)) is not int
+            for field in ("id", "table", "seats")
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
+    def add_order_item(
+        self, order: int, dish: int, quantity: int,
+    ) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/order-items/",
+            {"order": order, "dish": dish, "quantity": quantity},
+            requires_auth=True, expected_status=201,
+        )
+        if (
+            not isinstance(data, dict)
+            or any(type(data.get(field)) is not int
+                   for field in ("id", "order", "dish", "quantity"))
+            or type(data.get("dish_name")) is not str
+            or data["order"] != order or data["dish"] != dish
         ):
             raise InvalidResponseError("Invalid server response.")
         return data

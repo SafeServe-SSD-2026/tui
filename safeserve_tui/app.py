@@ -83,11 +83,27 @@ def _read_integer(label: str) -> int | None:
             show_error("Enter an integer, or leave empty to cancel.")
 
 
-def _unconfirmed_order(reason: str) -> None:
+def _unconfirmed(reason: str) -> None:
     show_error(
         f"{reason} Outcome unconfirmed. "
         "Consult 4) Orders before trying again.",
     )
+
+
+def _continue_order(order: int) -> bool:
+    while True:
+        show_panel("ORDER ACTIONS", [
+            f"Order ID: {order}",
+            "0) Return to menu",
+            "1) Add dish to this order",
+        ])
+        try:
+            choice = int(read_text("Choice: "))
+        except ValueError:
+            choice = -1
+        if choice in (0, 1):
+            return choice == 1
+        show_error("Invalid choice. Enter 0 or 1.")
 
 
 def run(server: str) -> int:
@@ -126,6 +142,59 @@ def run(server: str) -> int:
         show_records("Orders", _order_records(client.list_orders()),
                      "No orders available.")
 
+    def add_dish(order: int) -> bool:
+        show_panel("ADD DISH TO ORDER", [
+            f"Order ID: {order}",
+            "Enter Dish ID and Quantity as integers.",
+            "Leave either field empty to cancel; the order is kept.",
+        ])
+        dish = _read_integer("Dish ID")
+        if dish is None:
+            print("Dish addition cancelled; the order is kept.")
+            return False
+        quantity = _read_integer("Quantity")
+        if quantity is None:
+            print("Dish addition cancelled; the order is kept.")
+            return False
+        try:
+            item = client.add_order_item(order, dish, quantity)
+        except ServiceUnavailableError:
+            _unconfirmed("Dish addition: Service unavailable.")
+            return False
+        except InvalidResponseError:
+            _unconfirmed("Dish addition: Incompatible server response.")
+            return False
+        except KeyboardInterrupt:
+            _unconfirmed("Dish addition: Request interrupted.")
+            raise
+        except ApiError:
+            show_error("Dish addition failed.")
+            raise
+        show_panel("DISH ADDED", [
+            "Dish added.",
+            f"Item ID: {item['id']}",
+            f"Order ID: {item['order']}",
+            f"Dish ID: {item['dish']}",
+            f"Dish name: {safe_text(item['dish_name'])}",
+            f"Quantity: {item['quantity']}",
+        ])
+        return True
+
+    def add_to_order(order: int) -> None:
+        while add_dish(order):
+            if not _continue_order(order):
+                return
+
+    def choose_order() -> None:
+        show_panel("ADD DISH TO ORDER", [
+            "Enter Order ID, or leave empty to cancel.",
+        ])
+        order = _read_integer("Order ID")
+        if order is None:
+            print("Dish addition cancelled.")
+            return
+        add_to_order(order)
+
     def open_order() -> None:
         show_panel("OPEN ORDER", [
             "Enter Table ID and Seats as integers.",
@@ -142,19 +211,22 @@ def run(server: str) -> int:
         try:
             order = client.create_order(table, seats)
         except ServiceUnavailableError:
-            _unconfirmed_order("Service unavailable.")
+            _unconfirmed("Service unavailable.")
         except InvalidResponseError:
-            _unconfirmed_order("Incompatible server response.")
+            _unconfirmed("Incompatible server response.")
         except KeyboardInterrupt:
-            _unconfirmed_order("Request interrupted.")
+            _unconfirmed("Request interrupted.")
             raise
         else:
             show_panel("ORDER OPENED", [
                 "Order opened.",
+                f"Order ID: {order['id']}",
                 f"Table ID: {order['table']}",
                 f"Seats: {order['seats']}",
                 "Select 4) Orders to consult orders.",
             ])
+            if _continue_order(order["id"]):
+                add_to_order(order["id"])
 
     menu = (
         MenuBuilder(MenuHeader("SafeServe"))
@@ -164,6 +236,7 @@ def run(server: str) -> int:
         .with_entry("Tables", show_tables)
         .with_entry("Orders", show_orders)
         .with_entry("Open order", open_order)
+        .with_entry("Add dish to order", choose_order)
         .build()
     )
     result = 0
@@ -198,14 +271,18 @@ def run(server: str) -> int:
                     f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
                     f"{choices[4]}",
                     f"CREATE    {choices[5]}",
+                    f"ADD       {choices[6]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
+                    "6 adds a dish to an existing order.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
-                    show_error("Invalid choice. Enter 0, 1, 2, 3, 4 or 5.")
+                    show_error(
+                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5 or 6.",
+                    )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
                 except AccessDeniedError:
