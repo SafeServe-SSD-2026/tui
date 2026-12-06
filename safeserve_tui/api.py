@@ -185,6 +185,12 @@ class ApiClient:
             raise InvalidResponseError("Invalid server response.")
         return data
 
+    def delete_dish(self, dish_id: int) -> None:
+        self._request(
+            "DELETE", f"api/v1/restaurant/dishes/{dish_id}/",
+            requires_auth=True, expected_status=204,
+        )
+
     def create_order(self, table: int, seats: int) -> dict[str, Any]:
         data = self._request(
             "POST", "api/v1/restaurant/orders/",

@@ -150,6 +150,20 @@ def _confirm_dish_update(
         show_error("Invalid choice. Enter 0 or 1.")
 
 
+def _confirm_dish_deletion(dish_id: int) -> bool:
+    while True:
+        show_panel("CONFIRM DISH DELETION", [
+            f"Dish ID: {dish_id}",
+            "Delete this dish, not an order item.",
+            "0) Cancel",
+            "1) Delete dish",
+        ])
+        choice = read_text("Choice: ")
+        if choice in ("0", "1"):
+            return choice == "1"
+        show_error("Invalid choice. Enter 0 or 1.")
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -282,6 +296,32 @@ def run(server: str) -> int:
                 "id": int, "name": str, "category": str,
                 "price": int, "available": bool,
             })[0],
+            "Select 2) Dishes to consult dishes.",
+        ])
+
+    def delete_dish() -> None:
+        show_panel("DELETE DISH", [
+            "Requires manager permissions (managers group).",
+            "Enter Dish ID, or leave empty to cancel.",
+        ])
+        dish_id = _read_integer("Dish ID")
+        if dish_id is None or not _confirm_dish_deletion(dish_id):
+            print("Dish deletion cancelled.")
+            return
+        try:
+            client.delete_dish(dish_id)
+        except ServiceUnavailableError:
+            _unconfirmed("Dish deletion: Service unavailable.", "2) Dishes")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Dish deletion: Incompatible server response.",
+                         "2) Dishes")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Dish deletion: Request interrupted.", "2) Dishes")
+            raise
+        show_panel("DISH DELETED", [
+            f"Dish ID {dish_id} deleted.",
             "Select 2) Dishes to consult dishes.",
         ])
 
@@ -434,6 +474,7 @@ def run(server: str) -> int:
         .with_entry("Update item quantity", update_item_quantity)
         .with_entry("Create dish", create_dish)
         .with_entry("Update dish", update_dish)
+        .with_entry("Delete dish", delete_dish)
         .build()
     )
     result = 0
@@ -470,12 +511,14 @@ def run(server: str) -> int:
                     f"CREATE    {choices[5]:<20} {choices[8]}",
                     f"ADD       {choices[6]}",
                     f"UPDATE    {choices[7]:<26} {choices[9]}",
+                    f"DELETE    {choices[10]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
                     "6 adds a dish to an existing order.",
                     "7 changes an item quantity; zero removes the row.",
                     "8 creates a dish; requires manager permissions.",
                     "9 updates a dish; requires manager permissions.",
+                    "10 deletes a dish; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
@@ -483,7 +526,7 @@ def run(server: str) -> int:
                 except ValueError:
                     show_error(
                         "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8 or 9.",
+                        "6, 7, 8, 9 or 10.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")

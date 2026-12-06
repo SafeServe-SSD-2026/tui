@@ -1,10 +1,10 @@
 # SafeServe TUI
 
 Python terminal client for SafeServe with token login, an authenticated
-menu, backend resource reads, dish creation and partial updates, order
-opening, dish addition and item quantity changes. Domain validation belongs
-to the backend. Resource screens remain read-only; separate actions create
-or update dishes and change orders and their rows.
+menu, backend resource reads, dish creation, partial updates and deletion,
+order opening, dish addition and item quantity changes. Domain validation
+belongs to the backend. Resource screens remain read-only; separate actions
+change dishes, orders and their rows.
 
 ## Installation
 
@@ -369,6 +369,42 @@ confirmation loops, rejections, adversarial responses, explicit availability
 changes after detail refusal, terminal controls and secret/cookie cleanup.
 They create no real users or restaurant data and do not prove live HTTP or CI.
 
+## Delete a dish
+
+Choose `10) Delete dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible for all
+authenticated users without inferring their role. Enter Dish ID as an integer;
+empty input cancels and invalid syntax repeats only that field. All integers
+are sent unchanged, without local ranges or preliminary GET requests.
+
+The confirmation shows Dish ID, `0) Cancel` and `1) Delete dish`. It deletes
+the dish, not an order item. Invalid choices repeat the confirmation without
+network access. Cancel returns to the workspace without a DELETE.
+
+`ApiClient.delete_dish(dish_id)` sends one authenticated DELETE to
+`/api/v1/restaurant/dishes/{id}/` without a payload. A missing local token
+prevents network access. Only HTTP 204 confirms deletion; the client returns
+`None` without parsing JSON. Confirmation shows only the requested Dish ID.
+Choose `2) Dishes` to reload. There is no cache or optimistic removal.
+
+The backend rejects deletion with HTTP 400 when a dish appears in order rows.
+The client handles this refusal without checking orders first, deleting rows
+or changing availability. A 401 returns to login; a 403 keeps authentication.
+Other rejections never confirm deletion. A 404 remains a refusal even if its
+message says the dish was already deleted.
+
+Timeouts, network/service failures and unexpected responses leave the outcome
+unconfirmed: consult `2) Dishes` before trying again. There is no automatic
+retry. An interruption during DELETE gives the same warning, then exits with
+session cleanup. EOF or Ctrl+C before sending exits with cleanup without
+reporting an uncertain outcome. Passwords and tokens stay hidden and cookies
+are cleared.
+
+Deletion tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O, including adversarial responses,
+confirmation loops, explicit attempts after refusal and secret/cookie cleanup.
+They create no real users or restaurant data and do not prove live HTTP or CI.
+
 ## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
@@ -427,4 +463,5 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 8 retain their actions; choice 9 updates a dish.
+Choices 0 through 9 retain their actions; choice 10 deletes a dish
+after explicit confirmation.
