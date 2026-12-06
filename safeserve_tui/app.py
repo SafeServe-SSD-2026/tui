@@ -106,6 +106,22 @@ def _continue_order(order: int) -> bool:
         show_error("Invalid choice. Enter 0 or 1.")
 
 
+def _confirm_item_removal(item_id: int) -> bool:
+    while True:
+        show_panel("REMOVE ORDER ITEM", [
+            f"Item ID: {item_id}",
+            "0) Cancel",
+            "1) Remove item",
+        ])
+        try:
+            choice = int(read_text("Choice: "))
+        except ValueError:
+            choice = -1
+        if choice in (0, 1):
+            return choice == 1
+        show_error("Invalid choice. Enter 0 or 1.")
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -195,6 +211,46 @@ def run(server: str) -> int:
             return
         add_to_order(order)
 
+    def update_item_quantity() -> None:
+        show_panel("UPDATE ITEM QUANTITY", [
+            "Use Item ID, visible in 4) Orders; not Order ID or Dish ID.",
+            "New quantity is absolute; 0 removes the row.",
+            "Leave either field empty to cancel and return to the menu.",
+        ])
+        item_id = _read_integer("Item ID")
+        if item_id is None:
+            print("Quantity change cancelled.")
+            return
+        quantity = _read_integer("New quantity")
+        if quantity is None:
+            print("Quantity change cancelled.")
+            return
+        if quantity == 0 and not _confirm_item_removal(item_id):
+            print("Quantity change cancelled.")
+            return
+        try:
+            item = client.update_order_item_quantity(item_id, quantity)
+        except ServiceUnavailableError:
+            _unconfirmed("Quantity change: Service unavailable.")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Quantity change: Incompatible server response.")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Quantity change: Request interrupted.")
+            raise
+        if quantity == 0:
+            show_panel("ITEM REMOVED", [f"Item ID {item_id} removed."])
+        else:
+            show_panel("QUANTITY UPDATED", [
+                "Quantity updated.",
+                f"Item ID: {item['id']}",
+                f"Order ID: {item['order']}",
+                f"Dish ID: {item['dish']}",
+                f"Dish name: {safe_text(item['dish_name'])}",
+                f"Quantity: {item['quantity']}",
+            ])
+
     def open_order() -> None:
         show_panel("OPEN ORDER", [
             "Enter Table ID and Seats as integers.",
@@ -237,6 +293,7 @@ def run(server: str) -> int:
         .with_entry("Orders", show_orders)
         .with_entry("Open order", open_order)
         .with_entry("Add dish to order", choose_order)
+        .with_entry("Update item quantity", update_item_quantity)
         .build()
     )
     result = 0
@@ -272,16 +329,18 @@ def run(server: str) -> int:
                     f"{choices[4]}",
                     f"CREATE    {choices[5]}",
                     f"ADD       {choices[6]}",
+                    f"UPDATE    {choices[7]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
                     "6 adds a dish to an existing order.",
+                    "7 changes an item quantity; zero removes the row.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
                     show_error(
-                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5 or 6.",
+                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, 6 or 7.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")

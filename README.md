@@ -1,9 +1,9 @@
 # SafeServe TUI
 
 Python terminal client for SafeServe with token login, an authenticated menu,
-backend resource reads, order opening and dish addition. Domain validation
-belongs to the backend. Dish, table and order screens remain read-only;
-separate actions open orders and add dishes.
+backend resource reads, order opening, dish addition and item quantity
+changes. Domain validation belongs to the backend. Dish, table and order
+screens remain read-only; separate actions change orders and their rows.
 
 ## Installation
 
@@ -152,8 +152,8 @@ before displaying any records; incompatible nested data rejects the entire
 response with a safe error. Boolean values cannot stand in for integers.
 Extra fields are preserved by the client and omitted from the screen.
 The screen does not duplicate numeric limits or business relationships.
-There is no cache, row modification/removal, order cancellation, filtering
-or pagination.
+There is no cache, order cancellation, filtering or pagination.
+Use the separate quantity action to update or remove a row.
 
 Order tests exercise the real client and menu with simulated network and
 terminal I/O, including authentication failures, malformed nested responses,
@@ -238,6 +238,45 @@ responses, terminal controls, secrets, no retries and session isolation.
 They do not prove live HTTP behavior, backend order/dish uniqueness or backend
 CI health, and create no real users or restaurant data.
 
+## Update or remove an order item
+
+Choose `7) Update item quantity`. Enter Item ID, visible in `4) Orders`,
+then New quantity. Use the row's Item ID, not Order ID or Dish ID. The new
+quantity is absolute: entering 2 replaces the previous quantity with 2.
+Entering 0 removes the row. Leaving either field empty cancels without a
+request and returns to the workspace. Invalid integer syntax repeats only
+that field. All integers are sent unchanged; the backend decides ranges,
+availability and permissions. Unavailable dishes are not blocked locally.
+
+For zero, the confirmation shows Item ID, `0) Cancel` and `1) Remove item`.
+Invalid choices repeat the confirmation without contacting the backend.
+Cancel returns to the workspace; Remove sends one PATCH. Nonzero quantities
+send one PATCH immediately after input.
+
+`ApiClient.update_order_item_quantity(item_id, quantity)` sends an
+authenticated PATCH to `/api/v1/restaurant/order-items/{id}/` with exactly
+`{"quantity": quantity}`. It performs no preliminary GET, PUT or DELETE.
+Without a local token, no request is sent. Nonzero updates require HTTP 200
+and an object containing exact integer `id`, `order`, `dish`, `quantity` and
+string `dish_name`; booleans are rejected. ID and quantity must match the
+request. The confirmation shows only these fields with safe terminal output.
+Extra fields are ignored by the screen. Zero requires HTTP 204, returns
+`None` without parsing JSON and confirms only the removed Item ID.
+
+Success and errors return to the workspace, except that 401 returns to sign
+in. A 403 keeps authentication. Other rejections never confirm a change.
+Timeouts, network/service failures and incompatible responses leave the
+outcome unconfirmed: consult `4) Orders` before trying again. There is no
+automatic retry. An interruption during PATCH gives the same warning, then
+exits with session cleanup. EOF or Ctrl+C during input also exits with cleanup.
+No selection persists across workspace visits or sessions. The client does
+not recalculate quantities, prices or totals.
+
+Quantity tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O, including adversarial responses,
+confirmation loops, secret-safe errors, explicit retries and cleanup. They
+create no real users or restaurant data and do not prove live HTTP or CI.
+
 ## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
@@ -296,4 +335,5 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 5 retain their actions; choice 6 adds a dish to an order.
+Choices 0 through 6 retain their actions; choice 7 updates an item quantity
+or removes the row after confirmation.

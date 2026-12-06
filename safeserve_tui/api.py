@@ -170,6 +170,26 @@ class ApiClient:
             raise InvalidResponseError("Invalid server response.")
         return data
 
+    def update_order_item_quantity(
+        self, item_id: int, quantity: int,
+    ) -> dict[str, Any] | None:
+        data = self._request(
+            "PATCH", f"api/v1/restaurant/order-items/{item_id}/",
+            {"quantity": quantity}, requires_auth=True,
+            expected_status=204 if quantity == 0 else 200,
+        )
+        if quantity == 0:
+            return None
+        if (
+            not isinstance(data, dict)
+            or any(type(data.get(field)) is not int
+                   for field in ("id", "order", "dish", "quantity"))
+            or type(data.get("dish_name")) is not str
+            or data["id"] != item_id or data["quantity"] != quantity
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
     def logout(self) -> None:
         try:
             if self.authenticated:
