@@ -21,6 +21,13 @@ from safeserve_tui.terminal import (
 )
 
 
+DISH_CATEGORY_GUIDE = (
+    "Category codes:",
+    "APP - Appetizer | FIR - First Course | MAI - Main Course",
+    "DES - Dessert | DRI - Drink",
+)
+
+
 def _resource_records(
     items: list[dict[str, object]], fields: dict[str, type],
 ) -> list[list[str]]:
@@ -72,7 +79,9 @@ def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
     return records
 
 
-def _read_integer(label: str) -> int | None:
+def _read_integer(
+    label: str, empty_action: str = "cancel",
+) -> int | None:
     while True:
         value = read_text(f"{label}: ")
         if value == "":
@@ -80,7 +89,9 @@ def _read_integer(label: str) -> int | None:
         try:
             return int(value)
         except ValueError:
-            show_error("Enter an integer, or leave empty to cancel.")
+            show_error(
+                f"Enter an integer, or leave empty to {empty_action}.",
+            )
 
 
 def _unconfirmed(reason: str, resource: str = "4) Orders") -> None:
@@ -122,6 +133,23 @@ def _confirm_item_removal(item_id: int) -> bool:
         show_error("Invalid choice. Enter 0 or 1.")
 
 
+def _confirm_dish_update(
+    dish_id: int, changes: dict[str, object],
+) -> bool:
+    while True:
+        show_panel("PROPOSED CHANGES", [
+            f"Dish ID: {dish_id}",
+            *(f"{field}: {safe_text(value)}"
+              for field, value in changes.items()),
+            "0) Cancel",
+            "1) Apply changes",
+        ])
+        choice = read_text("Choice: ")
+        if choice in ("0", "1"):
+            return choice == "1"
+        show_error("Invalid choice. Enter 0 or 1.")
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -151,9 +179,7 @@ def run(server: str) -> int:
         show_panel("CREATE DISH", [
             "Requires manager permissions (managers group).",
             "Leave any field empty to cancel and return to the menu.",
-            "Category codes:",
-            "APP - Appetizer | FIR - First Course | MAI - Main Course",
-            "DES - Dessert | DRI - Drink",
+            *DISH_CATEGORY_GUIDE,
         ])
         name = read_text("Name: ")
         if name == "":
@@ -191,6 +217,67 @@ def run(server: str) -> int:
             raise
         show_panel("DISH CREATED", [
             "Dish created.",
+            *_resource_records([dish], {
+                "id": int, "name": str, "category": str,
+                "price": int, "available": bool,
+            })[0],
+            "Select 2) Dishes to consult dishes.",
+        ])
+
+    def update_dish() -> None:
+        show_panel("UPDATE DISH", [
+            "Requires manager permissions (managers group).",
+            "Enter Dish ID, or leave empty to cancel.",
+        ])
+        dish_id = _read_integer("Dish ID")
+        if dish_id is None:
+            print("Dish update cancelled.")
+            return
+        show_panel("DISH CHANGES", [
+            "For the following fields, leave empty to leave unchanged.",
+            "An empty string cannot be set through this screen.",
+            *DISH_CATEGORY_GUIDE,
+        ])
+        name = read_text("Name: ")
+        category = read_text("Category code: ")
+        price = _read_integer("Price", "leave unchanged")
+        while True:
+            show_panel("AVAILABILITY", [
+                "Leave empty to leave unchanged.",
+                "0) Unavailable", "1) Available",
+            ])
+            choice = read_text("Availability: ")
+            if choice in ("", "0", "1"):
+                available = None if choice == "" else choice == "1"
+                break
+            show_error("Invalid choice. Enter 0 or 1.")
+        changes = {
+            field: value for field, value in {
+                "name": name if name != "" else None,
+                "category": category if category != "" else None,
+                "price": price, "available": available,
+            }.items() if value is not None
+        }
+        if not changes:
+            print("No changes requested.")
+            return
+        if not _confirm_dish_update(dish_id, changes):
+            print("Dish update cancelled.")
+            return
+        try:
+            dish = client.update_dish(dish_id, **changes)
+        except ServiceUnavailableError:
+            _unconfirmed("Dish update: Service unavailable.", "2) Dishes")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Dish update: Incompatible server response.",
+                         "2) Dishes")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Dish update: Request interrupted.", "2) Dishes")
+            raise
+        show_panel("DISH UPDATED", [
+            "Dish updated.",
             *_resource_records([dish], {
                 "id": int, "name": str, "category": str,
                 "price": int, "available": bool,
@@ -346,6 +433,7 @@ def run(server: str) -> int:
         .with_entry("Add dish to order", choose_order)
         .with_entry("Update item quantity", update_item_quantity)
         .with_entry("Create dish", create_dish)
+        .with_entry("Update dish", update_dish)
         .build()
     )
     result = 0
@@ -381,19 +469,21 @@ def run(server: str) -> int:
                     f"{choices[4]}",
                     f"CREATE    {choices[5]:<20} {choices[8]}",
                     f"ADD       {choices[6]}",
-                    f"UPDATE    {choices[7]}",
+                    f"UPDATE    {choices[7]:<26} {choices[9]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
                     "6 adds a dish to an existing order.",
                     "7 changes an item quantity; zero removes the row.",
                     "8 creates a dish; requires manager permissions.",
+                    "9 updates a dish; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
                     show_error(
-                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, 6, 7 or 8.",
+                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
+                        "6, 7, 8 or 9.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")

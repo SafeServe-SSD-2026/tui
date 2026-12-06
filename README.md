@@ -1,10 +1,10 @@
 # SafeServe TUI
 
-Python terminal client for SafeServe with token login, an authenticated menu,
-backend resource reads, dish creation, order opening, dish addition and
-item quantity changes. Domain validation belongs to the backend. Resource
-screens remain read-only; separate actions create dishes and change orders
-and their rows.
+Python terminal client for SafeServe with token login, an authenticated
+menu, backend resource reads, dish creation and partial updates, order
+opening, dish addition and item quantity changes. Domain validation belongs
+to the backend. Resource screens remain read-only; separate actions create
+or update dishes and change orders and their rows.
 
 ## Installation
 
@@ -315,6 +315,60 @@ simulated network and terminal I/O, including adversarial responses, explicit
 retries, secrets and cookie cleanup. They create no real users or restaurant
 data and do not prove live HTTP behavior or remote CI health.
 
+## Update a dish
+
+Choose `9) Update dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action remains visible to all
+authenticated users without inferring their role. Enter Dish ID as an integer;
+empty input cancels. Invalid integer syntax repeats only that field.
+
+For the subsequent Name, Category code, Price and Availability fields,
+**empty input means leave unchanged**. This screen cannot set an empty string.
+Nonempty text is sent exactly as entered, without stripping, uppercasing or
+local category checks. The category guide shows APP (Appetizer), FIR (First
+Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price is an integer
+in the API's unit, without currency, conversion or local ranges. Invalid
+integer syntax repeats Price. Availability accepts exactly `0` (Unavailable),
+`1` (Available) or empty (unchanged); other choices repeat only this field.
+Price zero and availability `False` are supplied values, not omissions.
+
+If all fields are omitted, `No changes requested.` returns to the workspace
+without a request. Otherwise a safe panel shows Dish ID and only the proposed
+changes, with `0) Cancel` and `1) Apply changes`. Invalid choices repeat the
+confirmation without network access. Cancel returns without a request.
+Apply sends one PATCH and returns to the workspace after its result.
+
+`ApiClient.update_dish(dish_id, name=None, category=None, price=None,
+available=None)` omits fields whose value is `None`. It sends one protected
+PATCH to `/api/v1/restaurant/dishes/{id}/` with only supplied fields. An empty
+update raises `ApiError` before network access. A missing token also prevents
+network access. There is no preliminary GET, cache or optimistic update.
+The backend restricts detail changes for dishes present in orders, while
+allowing availability changes. A refusal is handled as received; the client
+never retries with a reduced payload. The user can explicitly start a new
+update supplying only Availability.
+
+Confirmation requires HTTP 200 and a complete object with exact integer
+id/price, string name/category and boolean available. Boolean values cannot
+replace integers, and the returned ID must match Dish ID. Missing fields,
+wrong types, a different ID or unexpected status raise `InvalidResponseError`.
+The result panel shows all five returned values, with terminal controls
+escaped and extra fields omitted. Returned text may reflect backend
+normalization; it need not equal the input. Choose `2) Dishes` to reload.
+
+A 401 returns to login; a 403 keeps authentication. Other rejections never
+confirm an update. Timeout, network/service failures and incompatible responses
+leave the outcome unconfirmed: consult `2) Dishes` before trying again.
+There is no automatic retry. An interruption during PATCH gives the same
+warning, then exits with session cleanup. EOF or Ctrl+C during input also
+exits with cleanup. Passwords and tokens remain hidden and cookies are cleared.
+
+Update tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O. They include partial payloads, validation,
+confirmation loops, rejections, adversarial responses, explicit availability
+changes after detail refusal, terminal controls and secret/cookie cleanup.
+They create no real users or restaurant data and do not prove live HTTP or CI.
+
 ## Live demo: backend and TUI in two terminals
 
 Start the backend in one terminal (keep it running):
@@ -373,4 +427,4 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 7 retain their actions; choice 8 creates a dish.
+Choices 0 through 8 retain their actions; choice 9 updates a dish.

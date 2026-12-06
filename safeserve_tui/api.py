@@ -75,6 +75,20 @@ def _validation_message(
     return "; ".join(messages) if messages else "Request rejected."
 
 
+def _dish_response(data: object) -> dict[str, Any]:
+    """Check the complete dish representation before confirmation."""
+    if (
+        not isinstance(data, dict)
+        or any(type(data.get(field)) is not int
+               for field in ("id", "price"))
+        or any(type(data.get(field)) is not str
+               for field in ("name", "category"))
+        or type(data.get("available")) is not bool
+    ):
+        raise InvalidResponseError("Invalid server response.")
+    return data
+
+
 class ApiClient:
     """Send HTTP requests to one backend address."""
 
@@ -148,14 +162,26 @@ class ApiClient:
              "available": available}, requires_auth=True,
             expected_status=201,
         )
-        if (
-            not isinstance(data, dict)
-            or any(type(data.get(field)) is not int
-                   for field in ("id", "price"))
-            or any(type(data.get(field)) is not str
-                   for field in ("name", "category"))
-            or type(data.get("available")) is not bool
-        ):
+        return _dish_response(data)
+
+    def update_dish(
+        self, dish_id: int, name: str | None = None,
+        category: str | None = None, price: int | None = None,
+        available: bool | None = None,
+    ) -> dict[str, Any]:
+        changes = {
+            field: value for field, value in {
+                "name": name, "category": category, "price": price,
+                "available": available,
+            }.items() if value is not None
+        }
+        if not changes:
+            raise ApiError("No changes requested.")
+        data = _dish_response(self._request(
+            "PATCH", f"api/v1/restaurant/dishes/{dish_id}/", changes,
+            requires_auth=True, expected_status=200,
+        ))
+        if data["id"] != dish_id:
             raise InvalidResponseError("Invalid server response.")
         return data
 
