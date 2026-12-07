@@ -8,7 +8,7 @@ from safeserve_tui.api import (
     InvalidResponseError,
     ServiceUnavailableError,
 )
-from safeserve_tui.menu import MenuBuilder, MenuHeader
+from safeserve_tui.menu import Menu, MenuBuilder, MenuHeader
 from safeserve_tui.terminal import (
     InputCancelled,
     PasswordInputUnavailable,
@@ -623,25 +623,27 @@ def run(server: str) -> int:
             if _continue_order(order["id"]):
                 add_to_order(order["id"])
 
-    menu = (
-        MenuBuilder(MenuHeader("SafeServe"))
-        .with_entry("Logout", logout)
-        .with_entry("Exit", exit_app)
-        .with_entry("Dishes", show_dishes)
-        .with_entry("Tables", show_tables)
-        .with_entry("Orders", show_orders)
-        .with_entry("Open order", open_order)
-        .with_entry("Add dish to order", choose_order)
-        .with_entry("Update item quantity", update_item_quantity)
-        .with_entry("Create dish", create_dish)
-        .with_entry("Update dish", update_dish)
-        .with_entry("Delete dish", delete_dish)
-        .with_entry("Create table", create_table)
-        .with_entry("Update table", update_table)
-        .with_entry("Delete table", delete_table)
-        .with_entry("Delete order", delete_order)
-        .build()
-    )
+    def session_menu() -> Menu:
+        builder = MenuBuilder(MenuHeader("SafeServe"))
+        builder.with_entry("Logout", logout)
+        builder.with_entry("Exit", exit_app)
+        if client.roles:
+            builder.with_entry("Dishes", show_dishes)
+            builder.with_entry("Tables", show_tables)
+            builder.with_entry("Orders", show_orders)
+            builder.with_entry("Open order", open_order)
+            builder.with_entry("Add dish to order", choose_order)
+            builder.with_entry("Update item quantity", update_item_quantity)
+        if client.roles and "managers" in client.roles:
+            builder.with_entry("Create dish", create_dish)
+            builder.with_entry("Update dish", update_dish)
+            builder.with_entry("Delete dish", delete_dish)
+            builder.with_entry("Create table", create_table)
+            builder.with_entry("Update table", update_table)
+            builder.with_entry("Delete table", delete_table)
+            builder.with_entry("Delete order", delete_order)
+        return builder.build()
+
     result = 0
     try:
         while not exiting:
@@ -655,6 +657,16 @@ def run(server: str) -> int:
                 try:
                     client.login(username, password)
                     print("\n[OK] Signed in.")
+                    try:
+                        client.acquire_roles()
+                    except AuthenticationError:
+                        show_error(
+                            "Roles unavailable. Please log in again.",
+                        )
+                    except ApiError:
+                        show_error(
+                            "Roles unavailable. Log out and sign in again.",
+                        )
                 except ServiceUnavailableError:
                     show_error(
                         "Login failed. Service unavailable; please try again.",
@@ -666,39 +678,59 @@ def run(server: str) -> int:
                 finally:
                     del password
             else:
+                menu = session_menu()
                 choices = menu.render().splitlines()[1:]
                 print()
-                show_panel("SAFESERVE / WORKSPACE", [
-                    "Authenticated | Restaurant workspace",
-                    f"SESSION   {choices[0]:<14} {choices[1]}",
-                    f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
-                    f"{choices[4]}",
-                    f"CREATE    {choices[5]:<20} "
-                    f"{choices[8]:<20} {choices[11]}",
-                    f"ADD       {choices[6]}",
-                    f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
-                    f"{choices[12]}",
-                    f"DELETE    {choices[10]:<26} {choices[13]}",
-                    f"          {choices[14]}",
-                    "Enter a number and press Enter.",
-                    "2 / 3 / 4 reload live data. 5 opens an order.",
-                    "6 adds a dish to an existing order.",
-                    "7 changes an item quantity; zero removes the row.",
-                    "8 creates a dish; requires manager permissions.",
-                    "9 updates a dish; requires manager permissions.",
-                    "10 deletes a dish; requires manager permissions.",
-                    "11 creates a table; requires manager permissions.",
-                    "12 updates a table; requires manager permissions.",
-                    "13 deletes a table; requires manager permissions.",
-                    "14 deletes an order; requires manager permissions.",
-                    "Ctrl+C or EOF exits.",
-                ])
+                if len(choices) == 15:
+                    show_panel("SAFESERVE / WORKSPACE", [
+                        "Authenticated | Restaurant workspace",
+                        f"SESSION   {choices[0]:<14} {choices[1]}",
+                        f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
+                        f"{choices[4]}",
+                        f"CREATE    {choices[5]:<20} "
+                        f"{choices[8]:<20} {choices[11]}",
+                        f"ADD       {choices[6]}",
+                        f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
+                        f"{choices[12]}",
+                        f"DELETE    {choices[10]:<26} {choices[13]}",
+                        f"          {choices[14]}",
+                        "Enter a number and press Enter.",
+                        "2 / 3 / 4 reload live data. 5 opens an order.",
+                        "6 adds a dish to an existing order.",
+                        "7 changes an item quantity; zero removes the row.",
+                        "8 creates a dish; requires manager permissions.",
+                        "9 updates a dish; requires manager permissions.",
+                        "10 deletes a dish; requires manager permissions.",
+                        "11 creates a table; requires manager permissions.",
+                        "12 updates a table; requires manager permissions.",
+                        "13 deletes a table; requires manager permissions.",
+                        "14 deletes an order; requires manager permissions.",
+                        "Ctrl+C or EOF exits.",
+                    ])
+                else:
+                    guidance = []
+                    if client.roles == frozenset():
+                        guidance.append("No operational role")
+                    if len(choices) == 8:
+                        guidance.extend([
+                            "2 / 3 / 4 reload live data. 5 opens an order.",
+                            "6 adds a dish to an existing order.",
+                            "7 changes an item quantity; "
+                            "zero removes the row.",
+                        ])
+                    show_panel("SAFESERVE / WORKSPACE", [
+                        "Authenticated | Restaurant workspace",
+                        *choices, *guidance,
+                        "Enter a number and press Enter.",
+                        "Ctrl+C or EOF exits.",
+                    ])
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
                     show_error(
-                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8, 9, 10, 11, 12, 13 or 14.",
+                        "Invalid choice. Enter "
+                        + ", ".join(str(i) for i in range(len(choices) - 1))
+                        + f" or {len(choices) - 1}.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")

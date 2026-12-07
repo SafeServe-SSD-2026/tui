@@ -22,15 +22,32 @@ def io(monkeypatch):
     password = Mock(return_value="private-password")
     send = Mock(return_value=response())
     send.sessions = []
+    profiles = Mock(return_value=resource_response({"roles": ["managers"]}))
+    send.profiles = profiles
 
     def transmit(session, request, **kwargs):
         send.sessions.append(session)
+        if request.url.endswith("/api/v1/auth/user/"):
+            assert request.method == "GET"
+            assert request.body is None
+            assert request.headers["Authorization"] == "Token private-token"
+            assert "Cookie" not in request.headers
+            assert kwargs["timeout"] == 10
+            assert kwargs["allow_redirects"] is False
+            return profiles(request, **kwargs)
         return send(request, **kwargs)
 
     monkeypatch.setattr("builtins.input", reader)
     monkeypatch.setattr("getpass.getpass", password)
     monkeypatch.setattr(requests.Session, "send", transmit)
-    return reader, password, send
+    yield reader, password, send
+    successful_logins = 0
+    for index, call in enumerate(send.call_args_list):
+        if call.args[0].url.endswith("/auth/login/"):
+            following = send.call_args_list[index + 1:index + 2]
+            if following and "Authorization" in following[0].args[0].headers:
+                successful_logins += 1
+    assert profiles.call_count == successful_logins
 
 
 def test_login_and_exit_use_real_client_and_menu(io, capsys):

@@ -122,12 +122,37 @@ class ApiClient:
             raise ValueError("Invalid backend address.")
         self._base_url = base_url.rstrip("/")
         self._session = requests.Session()
+        self._roles: frozenset[str] | None = None
 
     @property
     def authenticated(self) -> bool:
         return "Authorization" in self._session.headers
 
+    @property
+    def roles(self) -> frozenset[str] | None:
+        """Return the acquired snapshot, or None when unavailable."""
+        return self._roles
+
+    def acquire_roles(self) -> frozenset[str]:
+        """Read only operational roles; discard all other profile fields."""
+        self._roles = None
+        data = self._request(
+            "GET", "api/v1/auth/user/", requires_auth=True,
+            expected_status=200,
+        )
+        roles = data.get("roles") if isinstance(data, dict) else None
+        if (
+            not isinstance(roles, list)
+            or any(not isinstance(role, str)
+                   or role not in ("waiters", "managers") for role in roles)
+            or len(set(roles)) != len(roles)
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        self._roles = frozenset(roles)
+        return self._roles
+
     def _clear_authentication(self) -> None:
+        self._roles = None
         self._session.headers.pop("Authorization", None)
         self._session.cookies.clear()
 
