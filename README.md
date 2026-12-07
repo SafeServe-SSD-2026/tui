@@ -2,9 +2,10 @@
 
 Python terminal client for SafeServe with token login, an authenticated
 menu, backend resource reads, dish creation, partial updates and deletion,
-order opening, dish addition and item quantity changes. Domain validation
+table creation, order opening, dish addition and item quantity changes.
+Domain validation
 belongs to the backend. Resource screens remain read-only; separate actions
-change dishes, orders and their rows.
+change dishes, tables, orders and their rows.
 
 ## Installation
 
@@ -465,3 +466,40 @@ width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
 Choices 0 through 9 retain their actions; choice 10 deletes a dish
 after explicit confirmation.
+
+
+## Create a table
+
+Choose `11) Create table` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible to all
+authenticated users without inferring their role. Enter Table number as an
+integer. Empty input cancels and returns to the workspace without a POST.
+Invalid integer syntax repeats only this field. Zero and all other integers
+are sent unchanged; uniqueness and number ranges belong to the backend.
+Table number identifies the displayed number, while Table ID is the identity
+assigned by the backend. Tables have no seats, capacity or state fields in
+this contract.
+
+`ApiClient.create_table(number)` sends one authenticated POST to
+`/api/v1/restaurant/tables/` with exactly `{"number": number}` and no prior
+GET. A missing local token prevents network access. Confirmation requires
+HTTP 201 and an object containing exact integer `id` and `number` fields;
+booleans are rejected. The panel shows only the returned Table ID and Table
+number, omitting extra fields. No identity or value is inferred locally.
+Success returns to the workspace; choose `3) Tables` to reload. There is no
+cache, order creation or additional transition.
+
+A 401 returns to login; a 403 keeps authentication. A 400, including duplicate
+or invalid numbers, never confirms creation or suggests an alternative number.
+Timeouts, network/service failures, unexpected success/redirect statuses and
+incompatible responses leave the outcome unconfirmed: consult `3) Tables`
+before trying again. There is no automatic retry. An interruption during the
+POST gives the same warning, then exits with session cleanup. EOF or Ctrl+C
+before sending exits with cleanup without an uncertain outcome. Passwords and
+tokens stay hidden, and cookies are cleared.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated network and terminal I/O. They cover cancellation, syntax, returned
+IDs and numbers, rejections, adversarial responses, explicit retries, resource
+guidance and secret/cookie cleanup. They create no real users or restaurant
+data and do not prove live HTTP behavior or remote CI health.

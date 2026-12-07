@@ -153,6 +153,17 @@ class ApiClient:
     def list_orders(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/orders/")
 
+    def create_table(self, number: int) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/tables/", {"number": number},
+            requires_auth=True, expected_status=201,
+        )
+        if not isinstance(data, dict) or any(
+            type(data.get(field)) is not int for field in ("id", "number")
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
     def create_dish(
         self, name: str, category: str, price: int, available: bool,
     ) -> dict[str, Any]:

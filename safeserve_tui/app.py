@@ -325,6 +325,34 @@ def run(server: str) -> int:
             "Select 2) Dishes to consult dishes.",
         ])
 
+    def create_table() -> None:
+        show_panel("CREATE TABLE", [
+            "Requires manager permissions (managers group).",
+            "Enter Table number, or leave empty to cancel.",
+        ])
+        number = _read_integer("Table number")
+        if number is None:
+            print("Table creation cancelled.")
+            return
+        try:
+            table = client.create_table(number)
+        except ServiceUnavailableError:
+            _unconfirmed("Table creation: Service unavailable.", "3) Tables")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Table creation: Incompatible server response.",
+                         "3) Tables")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Table creation: Request interrupted.", "3) Tables")
+            raise
+        show_panel("TABLE CREATED", [
+            "Table created.",
+            f"Table ID: {table['id']}",
+            f"Table number: {table['number']}",
+            "Select 3) Tables to consult tables.",
+        ])
+
     def show_tables() -> None:
         print("\nLoading tables...")
         show_records("Tables", _resource_records(client.list_tables(), {
@@ -475,6 +503,7 @@ def run(server: str) -> int:
         .with_entry("Create dish", create_dish)
         .with_entry("Update dish", update_dish)
         .with_entry("Delete dish", delete_dish)
+        .with_entry("Create table", create_table)
         .build()
     )
     result = 0
@@ -508,7 +537,8 @@ def run(server: str) -> int:
                     f"SESSION   {choices[0]:<14} {choices[1]}",
                     f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
                     f"{choices[4]}",
-                    f"CREATE    {choices[5]:<20} {choices[8]}",
+                    f"CREATE    {choices[5]:<20} "
+                    f"{choices[8]:<20} {choices[11]}",
                     f"ADD       {choices[6]}",
                     f"UPDATE    {choices[7]:<26} {choices[9]}",
                     f"DELETE    {choices[10]}",
@@ -519,6 +549,7 @@ def run(server: str) -> int:
                     "8 creates a dish; requires manager permissions.",
                     "9 updates a dish; requires manager permissions.",
                     "10 deletes a dish; requires manager permissions.",
+                    "11 creates a table; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
@@ -526,7 +557,7 @@ def run(server: str) -> int:
                 except ValueError:
                     show_error(
                         "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8, 9 or 10.",
+                        "6, 7, 8, 9, 10 or 11.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
