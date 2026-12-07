@@ -89,6 +89,15 @@ def _dish_response(data: object) -> dict[str, Any]:
     return data
 
 
+def _table_response(data: object) -> dict[str, Any]:
+    """Check table fields before confirming a write."""
+    if not isinstance(data, dict) or any(
+        type(data.get(field)) is not int for field in ("id", "number")
+    ):
+        raise InvalidResponseError("Invalid server response.")
+    return data
+
+
 class ApiClient:
     """Send HTTP requests to one backend address."""
 
@@ -158,9 +167,14 @@ class ApiClient:
             "POST", "api/v1/restaurant/tables/", {"number": number},
             requires_auth=True, expected_status=201,
         )
-        if not isinstance(data, dict) or any(
-            type(data.get(field)) is not int for field in ("id", "number")
-        ):
+        return _table_response(data)
+
+    def update_table(self, table_id: int, number: int) -> dict[str, Any]:
+        data = _table_response(self._request(
+            "PATCH", f"api/v1/restaurant/tables/{table_id}/",
+            {"number": number}, requires_auth=True, expected_status=200,
+        ))
+        if data["id"] != table_id or data["number"] != number:
             raise InvalidResponseError("Invalid server response.")
         return data
 

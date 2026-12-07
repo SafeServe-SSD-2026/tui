@@ -166,6 +166,20 @@ def _confirm_dish_deletion(dish_id: int) -> bool:
         show_error("Invalid choice. Enter 0 or 1.")
 
 
+def _confirm_table_update(table_id: int, number: int) -> bool:
+    while True:
+        show_panel("PROPOSED TABLE CHANGES", [
+            f"Table ID: {table_id}",
+            f"New table number: {number}",
+            "0) Cancel",
+            "1) Apply changes",
+        ])
+        choice = read_text("Choice: ")
+        if choice in ("0", "1"):
+            return choice == "1"
+        show_error("Invalid choice. Enter 0 or 1.")
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -355,6 +369,40 @@ def run(server: str) -> int:
             "Select 3) Tables to consult tables.",
         ])
 
+    def update_table() -> None:
+        show_panel("UPDATE TABLE", [
+            "Requires manager permissions (managers group).",
+            "Table ID is the table's identity and does not change.",
+            "New table number replaces its displayed number.",
+            "Leave either field empty to cancel and return to the menu.",
+        ])
+        table_id = _read_integer("Table ID")
+        if table_id is None:
+            print("Table update cancelled.")
+            return
+        number = _read_integer("New table number")
+        if number is None or not _confirm_table_update(table_id, number):
+            print("Table update cancelled.")
+            return
+        try:
+            table = client.update_table(table_id, number)
+        except ServiceUnavailableError:
+            _unconfirmed("Table update: Service unavailable.", "3) Tables")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Table update: Incompatible server response.",
+                         "3) Tables")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Table update: Request interrupted.", "3) Tables")
+            raise
+        show_panel("TABLE UPDATED", [
+            "Table updated.",
+            f"Table ID: {table['id']}",
+            f"Table number: {table['number']}",
+            "Select 3) Tables to consult tables.",
+        ])
+
     def show_tables() -> None:
         print("\nLoading tables...")
         show_records("Tables", _resource_records(client.list_tables(), {
@@ -506,6 +554,7 @@ def run(server: str) -> int:
         .with_entry("Update dish", update_dish)
         .with_entry("Delete dish", delete_dish)
         .with_entry("Create table", create_table)
+        .with_entry("Update table", update_table)
         .build()
     )
     result = 0
@@ -542,7 +591,8 @@ def run(server: str) -> int:
                     f"CREATE    {choices[5]:<20} "
                     f"{choices[8]:<20} {choices[11]}",
                     f"ADD       {choices[6]}",
-                    f"UPDATE    {choices[7]:<26} {choices[9]}",
+                    f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
+                    f"{choices[12]}",
                     f"DELETE    {choices[10]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
@@ -552,6 +602,7 @@ def run(server: str) -> int:
                     "9 updates a dish; requires manager permissions.",
                     "10 deletes a dish; requires manager permissions.",
                     "11 creates a table; requires manager permissions.",
+                    "12 updates a table; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
@@ -559,7 +610,7 @@ def run(server: str) -> int:
                 except ValueError:
                     show_error(
                         "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8, 9, 10 or 11.",
+                        "6, 7, 8, 9, 10, 11 or 12.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
