@@ -67,6 +67,8 @@ def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
                 for field in ("id", "order", "dish", "quantity")
             ) or type(item.get("dish_name")) is not str:
                 raise ApiError("Incompatible server response.")
+            if item["order"] != order["id"]:
+                raise ApiError("Incompatible server response.")
             lines.extend([
                 "",
                 f"Item ID:   {item['id']}",

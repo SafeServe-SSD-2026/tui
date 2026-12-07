@@ -381,3 +381,105 @@ def test_cli_entry_point_opens_order(io, capsys):
     assert len(order_requests(send)) == 1
     assert order_requests(send)[0].method == "POST"
     assert_clean(send, output)
+
+
+@pytest.mark.parametrize("changed", [
+    {"table": 38}, {"seats": 5}, {"table": 38, "seats": 5},
+])
+def test_client_rejects_mismatched_order_confirmation(transport, changed):
+    from safeserve_tui.api import InvalidResponseError
+
+    client, send = transport
+    data = {"id": 91, "table": 37, "seats": 4} | changed
+    send.return_value = resource_response(data, 201)
+    with pytest.raises(InvalidResponseError, match="Invalid server response"):
+        client.create_order(37, 4)
+    send.assert_called_once()
+    assert client.authenticated
+    assert not client._session.cookies
+
+
+@pytest.mark.parametrize("changed", [
+    {"table": 38}, {"seats": 5}, {"table": 38, "seats": 5},
+])
+def test_shell_rejects_mismatched_order_confirmation(io, capsys, changed):
+    reader, password, send = io
+    reader.side_effect = ["user", "5", "37", "4", "1", "62", "2", "0", "1"]
+
+    def transmit(request, **kwargs):
+        assert "Cookie" not in request.headers
+        if request.url.endswith("/restaurant/orders/"):
+            send.sessions[-1].cookies.set("sessionid", "private-cookie")
+            return resource_response(
+                {"id": 91, "table": 37, "seats": 4,
+                 "detail": "private-password private-token\x1b internal host"}
+                | changed, 201,
+            )
+        if request.url.endswith("/order-items/"):
+            return resource_response({
+                "id": 81, "order": 91, "dish": 62,
+                "dish_name": "Soup", "quantity": 2,
+            }, 201)
+        return response()
+
+    send.side_effect = transmit
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Outcome unconfirmed" in output.err
+    assert "4) Orders before trying again" in output.err
+    assert "Order opened" not in output.out
+    assert "ORDER ACTIONS" not in output.out
+    assert "1) Add dish to this order" not in output.out
+    assert not any(call.args[0].url.endswith("/order-items/")
+                   for call in send.call_args_list)
+    assert len(order_requests(send)) == 1
+    assert reader.call_count == 5
+    assert password.call_count == 1
+    assert send.call_count == 3
+    assert send.call_args.args[0].url.endswith("/auth/logout/")
+    assert (send.call_args.args[0].headers["Authorization"]
+            == "Token private-token")
+    assert_clean(send, output)
+
+
+@pytest.mark.parametrize("changed", [
+    {"table": 38}, {"seats": 5}, {"table": 38, "seats": 5},
+])
+def test_mismatched_creation_then_explicit_valid_attempt(io, capsys, changed):
+    reader, password, send = io
+    reader.side_effect = [
+        "user", "5", "37", "4", "5", "37", "2", "1", "62", "2", "0", "1",
+    ]
+    send.side_effect = [
+        response(),
+        resource_response({"id": 91, "table": 37, "seats": 4} | changed,
+                          201),
+        resource_response({"id": 192, "table": 37, "seats": 2}, 201),
+        resource_response({
+            "id": 81, "order": 192, "dish": 62,
+            "dish_name": "Soup", "quantity": 2,
+        }, 201),
+        response(),
+    ]
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert output.err.count("Outcome unconfirmed") == 1
+    assert "4) Orders before trying again" in output.err
+    assert output.out.count("Order opened.") == 1
+    assert "Order ID: 91" not in output.out
+    assert "Order ID: 192" in output.out
+    assert "Table ID: 37" in output.out and "Seats: 2" in output.out
+    assert "Dish added." in output.out
+    assert [json.loads(request.body) for request in order_requests(send)] == [
+        {"table": 37, "seats": 4}, {"table": 37, "seats": 2},
+    ]
+    item_posts = [call.args[0] for call in send.call_args_list
+                  if call.args[0].url.endswith("/order-items/")]
+    assert len(item_posts) == 1
+    assert json.loads(item_posts[0].body) == {
+        "order": 192, "dish": 62, "quantity": 2,
+    }
+    assert send.call_count == 5
+    assert all(call.args[0].method == "POST" for call in send.call_args_list)
+    assert password.call_count == 1
+    assert_clean(send, output)

@@ -151,7 +151,9 @@ without currency, conversion or recalculation.
 An empty order list shows `No orders available.` An order with no rows shows
 `No items in this order.` Required fields and exact protocol types are checked
 before displaying any records; incompatible nested data rejects the entire
-response with a safe error. Boolean values cannot stand in for integers.
+response with a safe error. Each row's `order` must match its parent order's
+`id`, including the last row in the response. Boolean values cannot stand in
+for integers.
 Extra fields are preserved by the client and omitted from the screen.
 The screen does not duplicate numeric limits or business relationships.
 There is no cache, order cancellation, filtering or pagination.
@@ -178,7 +180,10 @@ It does not fetch tables or orders before sending. The backend permits
 network request.
 
 Confirmation requires HTTP 201 and an object with integer `id`, `table` and
-`seats` fields; booleans are rejected. The confirmation shows Order ID,
+`seats` fields; booleans are rejected. Returned `table` and `seats` must match
+the request exactly. A mismatch leaves creation unconfirmed, with no
+continuation menu or dish addition. Consult `4) Orders` before trying again;
+there is no automatic retry. The confirmation shows Order ID,
 Table ID and Seats, then offers `0) Return to menu` and
 `1) Add dish to this order`. Return sends no request. Add passes the returned
 ID directly to the dish addition flow; an invalid choice repeats these

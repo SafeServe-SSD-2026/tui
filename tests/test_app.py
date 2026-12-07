@@ -520,6 +520,42 @@ def test_orders_reload_and_return_to_menu(io, capsys, orders):
     assert not send.sessions[-1].cookies
 
 
+@pytest.mark.parametrize("position", ["first", "last"])
+def test_orders_reject_item_from_another_order(io, capsys, orders, position):
+    if position == "first":
+        orders[0]["items"][0]["order"] = 92
+    else:
+        orders[1]["items"] = [
+            item | {"order": orders[1]["id"]} for item in orders[0]["items"]
+        ]
+        orders[1]["items"][-1]["order"] = orders[0]["id"]
+    orders[0]["extra"] = "private-password private-token"
+    reader, _, send = io
+    reader.side_effect = ["user", "4", "1"]
+
+    def transmit(request, **kwargs):
+        assert "Cookie" not in request.headers
+        if request.url.endswith("/restaurant/orders/"):
+            send.sessions[-1].cookies.set("sessionid", "private-cookie")
+            return resource_response(orders)
+        return response()
+
+    send.side_effect = transmit
+    assert app.run("https://backend.example") == 0
+    output = capsys.readouterr()
+    assert "Request rejected or incompatible response." in output.err
+    for label in ("Records:", "Order ID:", "Table ID:", "Seats:", "Total:",
+                  "Item ID:", "Dish ID:", "Dish name:", "Quantity:"):
+        assert label not in output.out
+    assert send.call_count == 3
+    assert send.call_args.args[0].url.endswith("/auth/logout/")
+    assert not send.sessions[-1].headers.get("Authorization")
+    assert not send.sessions[-1].cookies
+    for secret in ("private-password", "private-token", "private-cookie",
+                   "Soup", "Bread", "Traceback"):
+        assert secret not in output.out + output.err
+
+
 @pytest.mark.parametrize("status, message", [
     (401, "Authentication required"), (403, "Access denied"),
     (503, "Service unavailable"), (400, "Request rejected"),
@@ -571,7 +607,7 @@ def test_incompatible_orders_are_errors_without_records(io, capsys, data):
 def test_adversarial_second_order_never_renders_partial_data(
     io, capsys, orders, scope, field, defect,
 ):
-    orders[1]["items"] = [orders[0]["items"][0].copy()]
+    orders[1]["items"] = [orders[0]["items"][0] | {"order": orders[1]["id"]}]
     target = orders[1] if scope == "order" else orders[1]["items"][0]
     if defect == "missing":
         del target[field]
@@ -611,8 +647,10 @@ def test_orders_only_validate_structure_and_ignore_extra_fields(
     order = orders[0]
     order.update(id=-7, table=0, seats=-1, total=-99,
                  extra="private-password private-token")
+    for row in order["items"]:
+        row["order"] = order["id"]
     item = order["items"][1]
-    item.update(id=-5, order=999, dish=-3, quantity=0,
+    item.update(id=-5, dish=-3, quantity=0,
                 extra="private-password private-token")
     reader, _, send = io
     reader.side_effect = ["user", "4", "1"]
@@ -622,7 +660,7 @@ def test_orders_only_validate_structure_and_ignore_extra_fields(
     assert output.err == ""
     for line in (
         "Order ID:  -7", "Table ID:  0", "Seats:     -1", "Total:     -99",
-        "Item ID:   -5", "Order ID:  999", "Dish ID:   -3",
+        "Item ID:   -5", "Dish ID:   -3",
         "Dish name: Bread", "Quantity:  0",
     ):
         assert line in output.out
@@ -650,7 +688,7 @@ def test_order_dish_names_escape_terminal_controls(io, capsys, orders):
 
 
 @pytest.mark.parametrize("failure", [
-    403, 503, 422, "invalid JSON", "malformed items",
+    403, 503, 422, "invalid JSON", "malformed items", "wrong order",
     requests.Timeout("private-token private-password"),
 ])
 def test_orders_failure_then_success(io, capsys, orders, failure):
@@ -662,6 +700,10 @@ def test_orders_failure_then_success(io, capsys, orders, failure):
         failed._content = b"private-token <html>invalid JSON</html>"
     elif failure == "malformed items":
         failed = resource_response([orders[0] | {"items": [None]}])
+    elif failure == "wrong order":
+        failed = resource_response([orders[0] | {"items": [
+            orders[0]["items"][0] | {"order": orders[1]["id"]},
+        ]}])
     reader, password, send = io
     reader.side_effect = ["user", "4", "4", "1"]
     send.side_effect = [response(), failed, resource_response(orders),

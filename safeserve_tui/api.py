@@ -213,6 +213,8 @@ class ApiClient:
             for field in ("id", "table", "seats")
         ):
             raise InvalidResponseError("Invalid server response.")
+        if data["table"] != table or data["seats"] != seats:
+            raise InvalidResponseError("Invalid server response.")
         return data
 
     def add_order_item(
