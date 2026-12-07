@@ -63,7 +63,7 @@ def test_shell_creates_then_returns_and_can_reload_dishes(io, capsys,
     from safeserve_tui.__main__ import main
 
     reader, _, send = io
-    reader.side_effect = ["user", "8", "  soup  ", " app ", "0",
+    reader.side_effect = ["user", "8", "  soup  ", " app ", "0,00",
                           str(int(available)), "2", "1"]
     data = dish_data(name="Normalized Soup", category="FIR", price=12,
                      available=available)
@@ -76,7 +76,7 @@ def test_shell_creates_then_returns_and_can_reload_dishes(io, capsys,
                   "MAI - Main Course", "DES - Dessert", "DRI - Drink",
                   "0) Unavailable", "1) Available", "Dish created.",
                   "id:        62", "name:      Normalized Soup",
-                  "category:  FIR", "price:     12",
+                  "category:  FIR", "price:     0,12 €",
                   f"available: {available}"):
         assert label in output.out
     assert "Leave any field empty to cancel" in output.out
@@ -97,9 +97,12 @@ def test_shell_creates_then_returns_and_can_reload_dishes(io, capsys,
 @pytest.mark.parametrize("answers, prompts", [
     ([""], ["Name: "]),
     (["Soup", ""], ["Name: ", "Category code: "]),
-    (["Soup", "APP", ""], ["Name: ", "Category code: ", "Price: "]),
-    (["Soup", "APP", "0", ""], ["Name: ", "Category code: ", "Price: ",
-                                    "Availability: "]),
+    (["Soup", "APP", ""],
+     ["Name: ", "Category code: ",
+      "Price (EUR, e.g. 12,50 or 12.50): "]),
+    (["Soup", "APP", "0,00", ""],
+     ["Name: ", "Category code: ",
+      "Price (EUR, e.g. 12,50 or 12.50): ", "Availability: "]),
 ])
 def test_empty_field_cancels_without_post(io, capsys, answers, prompts):
     reader, _, send = io
@@ -114,14 +117,17 @@ def test_empty_field_cancels_without_post(io, capsys, answers, prompts):
     assert_clean(send, output)
 
 
-@pytest.mark.parametrize("price", [-1, 100000])
-def test_syntax_and_availability_repeat_without_network(io, capsys, price):
+@pytest.mark.parametrize("price, text", [(-1, "-0,01"),
+                                         (100000, "1000,00")])
+def test_syntax_and_availability_repeat_without_network(
+    io, capsys, price, text,
+):
     reader, _, send = io
-    answers = iter(["user", "8", " ", " future ", "1.5", " ", str(price),
+    answers = iter(["user", "8", " ", " future ", "1.5", " ", text,
                     "false", "2", "-1", " 1 ", "01", "0", "1"])
 
     def read(prompt):
-        if prompt in ("Price: ", "Availability: "):
+        if prompt in ("Price (EUR, e.g. 12,50 or 12.50): ", "Availability: "):
             assert send.call_count == 1 and not dish_posts(send)
         return next(answers)
 
@@ -131,10 +137,10 @@ def test_syntax_and_availability_repeat_without_network(io, capsys, price):
     ), response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
-    assert output.err.count("Enter an integer") == 2
+    assert output.err.count("Enter EUR") == 2
     assert output.err.count("Invalid choice. Enter 0 or 1.") == 5
     assert [call.args[0] for call in reader.call_args_list].count(
-        "Price: ",
+        "Price (EUR, e.g. 12,50 or 12.50): ",
     ) == 3
     assert [call.args[0] for call in reader.call_args_list].count(
         "Availability: ",
@@ -158,7 +164,7 @@ def test_rejections_and_service_failures_keep_session_contract(
     io, capsys, status, message,
 ):
     reader, password, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1"] + (
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1"] + (
         ["user", "1"] if status == 401 else ["1"]
     )
     send.side_effect = [response(), resource_response({
@@ -182,7 +188,7 @@ def test_rejections_and_service_failures_keep_session_contract(
 
 
 @pytest.mark.parametrize("fields", [
-    [], ["Soup"], ["Soup", "APP"], ["Soup", "APP", "0"],
+    [], ["Soup"], ["Soup", "APP"], ["Soup", "APP", "0,00"],
 ])
 @pytest.mark.parametrize("problem", [EOFError, KeyboardInterrupt])
 def test_input_interruption_cleans_session_without_post(
@@ -203,7 +209,7 @@ def test_input_interruption_cleans_session_without_post(
 ])
 def test_failed_post_warns_without_retry_and_cleans(io, capsys, failure):
     reader, _, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1"] + (
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1"] + (
         [] if failure is KeyboardInterrupt else ["2", "1"]
     )
 
@@ -249,7 +255,7 @@ def test_bad_confirmation_fields_never_confirm(io, capsys, field, defect):
     else:
         data[field] = defect
     reader, _, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1", "1"]
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1", "1"]
     send.side_effect = [response(), resource_response(data, 201), response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
@@ -277,7 +283,7 @@ def test_incompatible_object_raises_specific_error(transport, data):
 @pytest.mark.parametrize("status", [200, 202, 204, 301, 307])
 def test_unexpected_status_never_parses_or_confirms(io, capsys, status):
     reader, _, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1", "1"]
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1", "1"]
     reply = resource_response(dish_data(), status)
     reply.json = Mock(side_effect=AssertionError("Unexpected body parsing"))
     send.side_effect = [response(), reply, response()]
@@ -292,7 +298,7 @@ def test_unexpected_status_never_parses_or_confirms(io, capsys, status):
 
 def test_invalid_json_does_not_confirm(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1", "1"]
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1", "1"]
     reply = resource_response(None, 201)
     reply._content = b"private-token <html>private-password</html>"
     send.side_effect = [response(), reply, response()]
@@ -309,7 +315,7 @@ def test_text_controls_are_escaped_and_extra_fields_omitted(io, capsys):
     controls = "".join(map(chr, [*range(32), *range(127, 160),
                                 0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]))
     reader, _, send = io
-    reader.side_effect = ["user", "8", controls, controls, "0", "0", "1"]
+    reader.side_effect = ["user", "8", controls, controls, "0,00", "0", "1"]
     send.side_effect = [response(), resource_response(dish_data(
         name=controls, category=controls, price=0, available=False,
         extra="private-password private-token",
@@ -333,8 +339,8 @@ def test_text_controls_are_escaped_and_extra_fields_omitted(io, capsys):
                                     requests.Timeout("private-token")])
 def test_failure_then_explicit_attempt_uses_new_inputs(io, capsys, failure):
     reader, password, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1", "2",
-                          "8", "Cake", "DES", "0", "0", "1"]
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1", "2",
+                          "8", "Cake", "DES", "0,00", "0", "1"]
     failed = resource_response({
         "name": ["private-password", "private-token", "\x1b[31m", "Soup"],
         "detail": "private-token", "private-token": ["reflected token"],
@@ -366,7 +372,7 @@ def test_failure_then_explicit_attempt_uses_new_inputs(io, capsys, failure):
 
 def test_unconfirmed_warnings_keep_the_correct_resource(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1",
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1",
                           "5", "37", "4", "1"]
     send.side_effect = [response(), requests.Timeout("private-token"),
                         requests.Timeout("private-password"), response()]
@@ -383,7 +389,7 @@ def test_unconfirmed_warnings_keep_the_correct_resource(io, capsys):
 
 def test_logout_does_not_retain_dish_inputs(io, capsys):
     reader, password, send = io
-    reader.side_effect = ["user", "8", "Soup", "APP", "10", "1", "0",
+    reader.side_effect = ["user", "8", "Soup", "APP", "0,10", "1", "0",
                           "user", "8", "", "1"]
     send.side_effect = [response(), resource_response(dish_data(), 201),
                         response(), response(), response()]

@@ -346,7 +346,7 @@ def test_rejection_messages_hide_secrets_and_terminal_controls(io, capsys):
 
 def test_all_uncertain_flows_keep_their_resource_guidance(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "11", "7", "8", "Soup", "APP", "10",
+    reader.side_effect = ["user", "11", "7", "8", "Soup", "APP", "0,10",
                           "1", "5", "37", "4", "1"]
     send.side_effect = [response(), requests.Timeout("private-token"),
                         requests.Timeout("private-password"),

@@ -81,12 +81,12 @@ def test_empty_update_never_sends_patch(transport, changes):
 @pytest.mark.parametrize("values, changes", [
     (["  soup  ", "", "", ""], {"name": "  soup  "}),
     (["", " future ", "", ""], {"category": " future "}),
-    (["", "", "0", ""], {"price": 0}),
-    (["", "", "-1", ""], {"price": -1}),
-    (["", "", "100000", ""], {"price": 100000}),
+    (["", "", "0,00", ""], {"price": 0}),
+    (["", "", "-0,01", ""], {"price": -1}),
+    (["", "", "1000,00", ""], {"price": 100000}),
     (["", "", "", "0"], {"available": False}),
     (["", "", "", "1"], {"available": True}),
-    (["  soup  ", " app ", "0", "0"], CHANGES),
+    (["  soup  ", " app ", "0,00", "0"], CHANGES),
 ])
 def test_shell_proposes_then_applies_partial_update(io, capsys, values,
                                                   changes):
@@ -105,7 +105,7 @@ def test_shell_proposes_then_applies_partial_update(io, capsys, values,
                   "MAI - Main Course", "DES - Dessert", "DRI - Drink",
                   "0) Cancel", "1) Apply changes", "Dish updated.",
                   "id:        62", "name:      Normalized Soup",
-                  "category:  FIR", "price:     12", "available: False"):
+                  "category:  FIR", "price:     0,12 €", "available: False"):
         assert label in output.out
     assert "leave unchanged" in output.out.lower()
     assert "empty string" in output.out.lower()
@@ -145,7 +145,7 @@ def test_cancel_or_no_changes_never_patch(io, capsys, fields, message):
 def test_invalid_inputs_repeat_only_the_field_without_network(io, capsys):
     reader, _, send = io
     answers = iter(["user", "9", "bad", "-7", " ", " future ",
-                    "1.5", " ", "-1", "false", "2", " 1 ", "01", "0",
+                    "1.5", " ", "-0,01", "false", "2", " 1 ", "01", "0",
                     "bad", "2", "-1", "1", "1"])
 
     def read(prompt):
@@ -158,13 +158,14 @@ def test_invalid_inputs_repeat_only_the_field_without_network(io, capsys):
                         response()]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
-    assert output.err.count("Enter an integer") == 3
+    assert output.err.count("Enter an integer") == 1
+    assert output.err.count("Enter EUR") == 2
     assert "leave unchanged" in output.err
     assert output.err.count("Invalid choice. Enter 0 or 1.") == 7
     prompts = [call.args[0] for call in reader.call_args_list]
     assert prompts.count("Dish ID: ") == 2
     assert prompts.count("Name: ") == prompts.count("Category code: ") == 1
-    assert prompts.count("Price: ") == 3
+    assert prompts.count("Price (EUR, e.g. 12,50 or 12.50): ") == 3
     assert prompts.count("Availability: ") == 5
     assert output.out.count("PROPOSED CHANGES") == 4
     assert json.loads(dish_patches(send)[0].body) == {
@@ -210,7 +211,7 @@ def test_rejections_never_confirm_and_preserve_session_contract(
 
 @pytest.mark.parametrize("fields", [
     [], ["62"], ["62", "Soup"], ["62", "Soup", "APP"],
-    ["62", "Soup", "APP", "0"], ["62", "Soup", "APP", "0", "0"],
+    ["62", "Soup", "APP", "0,00"], ["62", "Soup", "APP", "0,00", "0"],
 ])
 @pytest.mark.parametrize("problem", [EOFError, KeyboardInterrupt])
 def test_input_interruption_exits_and_cleans_without_patch(
@@ -351,7 +352,7 @@ def test_controls_are_escaped_in_proposal_and_result(
                                 0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]))
     reader, _, send = io
     reader.side_effect = ["user", "9", "62", controls, controls,
-                          "0", "0", "1", "1"]
+                          "0,00", "0", "1", "1"]
     send.side_effect = [response(), resource_response(dish_data(
         name=controls, category=controls, price=0, available=False,
         extra="private-password private-token",
@@ -373,7 +374,7 @@ def test_controls_are_escaped_in_proposal_and_result(
 
 def test_detail_rejection_then_explicit_availability_only(io, capsys):
     reader, password, send = io
-    reader.side_effect = ["user", "9", "62", "Soup", "APP", "10", "0", "1",
+    reader.side_effect = ["user", "9", "62", "Soup", "APP", "0,10", "0", "1",
                           "9", "62", "", "", "", "0", "1", "1"]
     send.side_effect = [response(), resource_response({
         "detail": "Cannot modify dish details while in an active order.",

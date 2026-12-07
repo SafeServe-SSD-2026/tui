@@ -445,7 +445,7 @@ def test_timeout_after_acceptance_requires_reload_without_second_patch(
 def test_uncertain_flows_keep_their_resource_guidance(io, capsys):
     reader, _, send = io
     reader.side_effect = ["user", "12", "91", "7", "1",
-                          "8", "Soup", "APP", "10", "1",
+                          "8", "Soup", "APP", "0,10", "1",
                           "5", "37", "4", "1"]
     send.side_effect = [response(), requests.Timeout("private-token"),
                         requests.Timeout("private-password"),
