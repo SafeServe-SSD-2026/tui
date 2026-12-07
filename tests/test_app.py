@@ -66,12 +66,12 @@ def test_logout_returns_to_login(io):
 
 def test_invalid_choice_repeats_menu(io, capsys):
     reader, _, send = io
-    reader.side_effect = ["user", "invalid", "-1", "13", "1"]
+    reader.side_effect = ["user", "invalid", "-1", "14", "1"]
     assert app.run("https://backend.example") == 0
     output = capsys.readouterr()
     assert output.out.count("0) Logout") == 4
     assert output.err.count("Invalid choice") == 3
-    assert ("Enter 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 or 12."
+    assert ("Enter 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 or 13."
             in output.err)
     assert send.call_count == 2
 

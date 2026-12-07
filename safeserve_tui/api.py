@@ -178,6 +178,12 @@ class ApiClient:
             raise InvalidResponseError("Invalid server response.")
         return data
 
+    def delete_table(self, table_id: int) -> None:
+        self._request(
+            "DELETE", f"api/v1/restaurant/tables/{table_id}/",
+            requires_auth=True, expected_status=204,
+        )
+
     def create_dish(
         self, name: str, category: str, price: int, available: bool,
     ) -> dict[str, Any]:
