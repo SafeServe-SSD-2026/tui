@@ -180,6 +180,19 @@ def _confirm_table_update(table_id: int, number: int) -> bool:
         show_error("Invalid choice. Enter 0 or 1.")
 
 
+def _confirm_table_deletion(table_id: int) -> bool:
+    while True:
+        show_panel("CONFIRM TABLE DELETION", [
+            f"Table ID: {table_id}",
+            "0) Cancel",
+            "1) Delete table",
+        ])
+        choice = read_text("Choice: ")
+        if choice in ("0", "1"):
+            return choice == "1"
+        show_error("Invalid choice. Enter 0 or 1.")
+
+
 def run(server: str) -> int:
     client = ApiClient(server)
     exiting = False
@@ -403,6 +416,33 @@ def run(server: str) -> int:
             "Select 3) Tables to consult tables.",
         ])
 
+    def delete_table() -> None:
+        show_panel("DELETE TABLE", [
+            "Requires manager permissions (managers group).",
+            "Enter Table ID, visible in 3) Tables, not the table number.",
+            "Leave empty to cancel and return to the menu.",
+        ])
+        table_id = _read_integer("Table ID")
+        if table_id is None or not _confirm_table_deletion(table_id):
+            print("Table deletion cancelled.")
+            return
+        try:
+            client.delete_table(table_id)
+        except ServiceUnavailableError:
+            _unconfirmed("Table deletion: Service unavailable.", "3) Tables")
+            return
+        except InvalidResponseError:
+            _unconfirmed("Table deletion: Incompatible server response.",
+                         "3) Tables")
+            return
+        except KeyboardInterrupt:
+            _unconfirmed("Table deletion: Request interrupted.", "3) Tables")
+            raise
+        show_panel("TABLE DELETED", [
+            f"Table ID {table_id} deleted.",
+            "Select 3) Tables to consult tables.",
+        ])
+
     def show_tables() -> None:
         print("\nLoading tables...")
         show_records("Tables", _resource_records(client.list_tables(), {
@@ -555,6 +595,7 @@ def run(server: str) -> int:
         .with_entry("Delete dish", delete_dish)
         .with_entry("Create table", create_table)
         .with_entry("Update table", update_table)
+        .with_entry("Delete table", delete_table)
         .build()
     )
     result = 0
@@ -593,7 +634,7 @@ def run(server: str) -> int:
                     f"ADD       {choices[6]}",
                     f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
                     f"{choices[12]}",
-                    f"DELETE    {choices[10]}",
+                    f"DELETE    {choices[10]:<26} {choices[13]}",
                     "Enter a number and press Enter.",
                     "2 / 3 / 4 reload live data. 5 opens an order.",
                     "6 adds a dish to an existing order.",
@@ -603,6 +644,7 @@ def run(server: str) -> int:
                     "10 deletes a dish; requires manager permissions.",
                     "11 creates a table; requires manager permissions.",
                     "12 updates a table; requires manager permissions.",
+                    "13 deletes a table; requires manager permissions.",
                     "Ctrl+C or EOF exits.",
                 ])
                 try:
@@ -610,7 +652,7 @@ def run(server: str) -> int:
                 except ValueError:
                     show_error(
                         "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8, 9, 10, 11 or 12.",
+                        "6, 7, 8, 9, 10, 11, 12 or 13.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")

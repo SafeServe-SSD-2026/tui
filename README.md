@@ -2,8 +2,8 @@
 
 Python terminal client for SafeServe with token login, an authenticated
 menu, backend resource reads, dish creation, partial updates and deletion,
-table creation and number updates, order opening, dish addition and
-item quantity changes.
+table creation, number updates and deletion, order opening, dish
+addition and item quantity changes.
 Domain validation
 belongs to the backend. Resource screens remain read-only; separate actions
 change dishes, tables, orders and their rows.
@@ -470,7 +470,7 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 9 retain their actions; choice 10 deletes a dish
+Choices 0 through 12 retain their actions; choice 13 deletes a table
 after explicit confirmation.
 
 
@@ -550,3 +550,40 @@ Tests exercise the real client, request preparation, menu and shell with
 simulated terminal/network I/O, including adversarial responses and explicit
 retries after refusal. They create no real users or restaurant data and do
 not prove live HTTP behavior or remote CI health.
+
+
+## Delete a table
+
+Choose `13) Delete table` after login. Membership in `managers` is required;
+the backend checks permissions. The action stays visible to all authenticated
+users without inferring their role. Enter Table ID, visible in `3) Tables`,
+not the displayed table number. Empty input cancels and invalid integer syntax
+repeats only that field. All integers are sent unchanged without local ranges.
+
+The confirmation shows Table ID, `0) Cancel` and `1) Delete table`. Invalid
+choices repeat this panel without network access. Cancel returns to the
+workspace without a request. Delete sends one authenticated DELETE to
+`/api/v1/restaurant/tables/{id}/` through `ApiClient.delete_table(table_id)`.
+There is no payload, preliminary GET, cache or optimistic removal.
+A missing local token prevents network access.
+
+Only HTTP 204 confirms deletion. The client returns `None` without reading
+JSON, and the result shows only the requested Table ID. Choose `3) Tables`
+to reload. The backend rejects deletion with HTTP 400 when the table is
+associated with an order. The client does not check this rule or delete,
+modify or unlink orders. A 401 returns to login; a 403 keeps authentication.
+Rejections never confirm deletion. A 404 remains a refusal even if its
+message says the table was already deleted.
+
+Timeouts, network/service failures and unexpected responses leave the outcome
+unconfirmed: consult `3) Tables` before trying again. There is no automatic
+retry or fallback. An interruption during DELETE gives the same warning,
+then exits with session cleanup. EOF or Ctrl+C before sending exits with
+cleanup without an uncertain outcome. Passwords and tokens remain hidden,
+and cookies are cleared.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated terminal/network I/O, including adversarial responses, repeated
+confirmations, explicit attempts after refusal and secret/cookie cleanup.
+They create or delete no real users or restaurant data and do not prove live
+HTTP behavior or remote CI health.
