@@ -12,6 +12,10 @@ class ApiError(Exception):
     """The server rejected a request or returned an invalid response."""
 
 
+class InvalidResponseError(ApiError):
+    """The response cannot confirm the requested operation."""
+
+
 class AuthenticationError(ApiError):
     """The request needs authentication."""
 
@@ -69,6 +73,20 @@ def _validation_message(
                 continue
             messages.append(message)
     return "; ".join(messages) if messages else "Request rejected."
+
+
+def _dish_response(data: object) -> dict[str, Any]:
+    """Check the complete dish representation before confirmation."""
+    if (
+        not isinstance(data, dict)
+        or any(type(data.get(field)) is not int
+               for field in ("id", "price"))
+        or any(type(data.get(field)) is not str
+               for field in ("name", "category"))
+        or type(data.get("available")) is not bool
+    ):
+        raise InvalidResponseError("Invalid server response.")
+    return data
 
 
 class ApiClient:
@@ -132,6 +150,111 @@ class ApiClient:
     def list_tables(self) -> list[dict[str, Any]]:
         return self._read_resource_list("api/v1/restaurant/tables/")
 
+    def list_orders(self) -> list[dict[str, Any]]:
+        return self._read_resource_list("api/v1/restaurant/orders/")
+
+    def create_table(self, number: int) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/tables/", {"number": number},
+            requires_auth=True, expected_status=201,
+        )
+        if not isinstance(data, dict) or any(
+            type(data.get(field)) is not int for field in ("id", "number")
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
+    def create_dish(
+        self, name: str, category: str, price: int, available: bool,
+    ) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/dishes/",
+            {"name": name, "category": category, "price": price,
+             "available": available}, requires_auth=True,
+            expected_status=201,
+        )
+        return _dish_response(data)
+
+    def update_dish(
+        self, dish_id: int, name: str | None = None,
+        category: str | None = None, price: int | None = None,
+        available: bool | None = None,
+    ) -> dict[str, Any]:
+        changes = {
+            field: value for field, value in {
+                "name": name, "category": category, "price": price,
+                "available": available,
+            }.items() if value is not None
+        }
+        if not changes:
+            raise ApiError("No changes requested.")
+        data = _dish_response(self._request(
+            "PATCH", f"api/v1/restaurant/dishes/{dish_id}/", changes,
+            requires_auth=True, expected_status=200,
+        ))
+        if data["id"] != dish_id:
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
+    def delete_dish(self, dish_id: int) -> None:
+        self._request(
+            "DELETE", f"api/v1/restaurant/dishes/{dish_id}/",
+            requires_auth=True, expected_status=204,
+        )
+
+    def create_order(self, table: int, seats: int) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/orders/",
+            {"table": table, "seats": seats}, requires_auth=True,
+            expected_status=201,
+        )
+        if not isinstance(data, dict) or any(
+            type(data.get(field)) is not int
+            for field in ("id", "table", "seats")
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        if data["table"] != table or data["seats"] != seats:
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
+    def add_order_item(
+        self, order: int, dish: int, quantity: int,
+    ) -> dict[str, Any]:
+        data = self._request(
+            "POST", "api/v1/restaurant/order-items/",
+            {"order": order, "dish": dish, "quantity": quantity},
+            requires_auth=True, expected_status=201,
+        )
+        if (
+            not isinstance(data, dict)
+            or any(type(data.get(field)) is not int
+                   for field in ("id", "order", "dish", "quantity"))
+            or type(data.get("dish_name")) is not str
+            or data["order"] != order or data["dish"] != dish
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
+    def update_order_item_quantity(
+        self, item_id: int, quantity: int,
+    ) -> dict[str, Any] | None:
+        data = self._request(
+            "PATCH", f"api/v1/restaurant/order-items/{item_id}/",
+            {"quantity": quantity}, requires_auth=True,
+            expected_status=204 if quantity == 0 else 200,
+        )
+        if quantity == 0:
+            return None
+        if (
+            not isinstance(data, dict)
+            or any(type(data.get(field)) is not int
+                   for field in ("id", "order", "dish", "quantity"))
+            or type(data.get("dish_name")) is not str
+            or data["id"] != item_id or data["quantity"] != quantity
+        ):
+            raise InvalidResponseError("Invalid server response.")
+        return data
+
     def logout(self) -> None:
         try:
             if self.authenticated:
@@ -143,7 +266,7 @@ class ApiClient:
 
     def _request(
         self, method: str, path: str, payload: object = None,
-        *, requires_auth: bool = False,
+        *, requires_auth: bool = False, expected_status: int | None = None,
     ) -> Any:
         if requires_auth and not self.authenticated:
             raise AuthenticationError("Authentication required.")
@@ -179,6 +302,11 @@ class ApiClient:
                 "Authorization", "",
             ).removeprefix("Token ")
             raise ApiError(_validation_message(data, payload, token))
+        if (
+            expected_status is not None and status < 400
+            and status != expected_status
+        ):
+            raise InvalidResponseError("Invalid server response.")
         if status >= 300:
             raise ApiError("Request rejected.")
         if status == 204:
@@ -186,4 +314,4 @@ class ApiClient:
         try:
             return response.json()
         except ValueError:
-            raise ApiError("Invalid server response.") from None
+            raise InvalidResponseError("Invalid server response.") from None

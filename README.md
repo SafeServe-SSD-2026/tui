@@ -1,8 +1,11 @@
 # SafeServe TUI
 
-Python terminal client for SafeServe with token login, an authenticated menu,
-and backend resource reads. Domain validation belongs to the backend.
-Read-only dish and table screens are available; orders are not implemented.
+Python terminal client for SafeServe with token login, an authenticated
+menu, backend resource reads, dish creation, partial updates and deletion,
+table creation, order opening, dish addition and item quantity changes.
+Domain validation
+belongs to the backend. Resource screens remain read-only; separate actions
+change dishes, tables, orders and their rows.
 
 ## Installation
 
@@ -33,7 +36,8 @@ for empty modules does not demonstrate completion of the application.
 Shared fixtures in `tests/conftest.py`:
 
 - `scripted_input`: supplies answers to `input()` and records calls.
-  Exhausting the answers fails the test instead of waiting for interactive input.
+  Exhausting the answers fails the test instead of waiting for interactive
+  input.
 - `sample_dish`: provides fresh local sample data for each test.
   It does not represent an agreed API contract.
 - Use pytest's built-in `capsys` fixture to check output.
@@ -128,13 +132,284 @@ remote failures still raise an error. Without a token, logout is local only.
 
 ## Resource reads
 
-After login, `ApiClient.list_dishes()` and `ApiClient.list_tables()` send
-protected GET requests to `/api/v1/restaurant/dishes/` and
-`/api/v1/restaurant/tables/`. The current backend returns unpaginated lists
-of objects. Empty lists are accepted; incompatible structures raise `ApiError`.
-The client returns all received objects unchanged, including unavailable dishes,
-and leaves restaurant domain validation to the backend.
+After login, `ApiClient.list_dishes()`, `ApiClient.list_tables()` and
+`ApiClient.list_orders()` send protected GET requests to
+`/api/v1/restaurant/dishes/`, `/api/v1/restaurant/tables/` and
+`/api/v1/restaurant/orders/`, respectively. The current backend returns
+unpaginated lists of objects. Empty lists are accepted; incompatible structures
+raise `ApiError`.
+The client returns all received objects unchanged, including unavailable
+dishes, and leaves restaurant domain validation to the backend.
 
+Choose `4) Orders` to reload orders and return to the workspace menu.
+Each order shows Order ID, Table ID, Seats and Total. Its nested rows show
+Item ID, Order ID, Dish ID, Dish name and Quantity. Table and dish values are
+IDs; the screen does not fetch other resources to enrich them. Both lists
+keep their received order. Total remains the received integer, including zero,
+without currency, conversion or recalculation.
+
+An empty order list shows `No orders available.` An order with no rows shows
+`No items in this order.` Required fields and exact protocol types are checked
+before displaying any records; incompatible nested data rejects the entire
+response with a safe error. Each row's `order` must match its parent order's
+`id`, including the last row in the response. Boolean values cannot stand in
+for integers.
+Extra fields are preserved by the client and omitted from the screen.
+The screen does not duplicate numeric limits or business relationships.
+There is no cache, order cancellation, filtering or pagination.
+Use the separate quantity action to update or remove a row.
+
+Order tests exercise the real client and menu with simulated network and
+terminal I/O, including authentication failures, malformed nested responses,
+terminal controls, retry and interruption cleanup. They do not prove a live
+authenticated backend flow.
+
+
+## Open an order
+
+Choose `5) Open order` after login. Enter `Table ID` (the backend ID, not
+its displayed table number), then `Seats`. Leaving either field empty cancels
+and returns to the menu without sending a request. Non-integer input repeats
+only that field. Integer parsing does not check ranges, table existence or
+whether a table already has an order; those rules belong to the backend.
+
+`ApiClient.create_order(table, seats)` sends one authenticated POST to
+`/api/v1/restaurant/orders/` with JSON `{"table": table, "seats": seats}`.
+It does not fetch tables or orders before sending. The backend permits
+`managers` and `waiters` to open orders. A missing local token prevents any
+network request.
+
+Confirmation requires HTTP 201 and an object with integer `id`, `table` and
+`seats` fields; booleans are rejected. Returned `table` and `seats` must match
+the request exactly. A mismatch leaves creation unconfirmed, with no
+continuation menu or dish addition. Consult `4) Orders` before trying again;
+there is no automatic retry. The confirmation shows Order ID,
+Table ID and Seats, then offers `0) Return to menu` and
+`1) Add dish to this order`. Return sends no request. Add passes the returned
+ID directly to the dish addition flow; an invalid choice repeats these
+options without creating another order. No ID is inferred from a list.
+A missing or incompatible ID leaves creation unconfirmed and offers no
+transition. Consult `4) Orders` before trying again.
+
+A 401 returns to sign in, while a 403 preserves authentication. Rejections
+remain distinct from service failures. Timeouts, connection failures,
+unexpected success/redirect statuses and incompatible responses leave the
+outcome unconfirmed: the backend may already have created the order.
+Consult `4) Orders` before trying again. An interrupted POST reports the same
+uncertainty and exits with session cleanup. The client never retries the POST
+automatically. EOF or Ctrl+C during input exits with the usual cleanup.
+
+Creation tests use the real API client, request preparation, menu and shell
+with simulated network and terminal I/O. They cover cancellation, syntax
+correction, server rejections, authentication, unconfirmed outcomes,
+adversarial response types, secret-safe output and session cleanup. They do
+not create real accounts or restaurant data or prove a live backend flow.
+
+
+## Add a dish to an order
+
+Choose `6) Add dish to order` and enter Order ID, or select
+`1) Add dish to this order` after opening an order. Both entries share the
+same flow: show Order ID, then ask for Dish ID and Quantity. Invalid integer
+syntax repeats only that field. Empty input cancels without sending a POST;
+the order is kept. Ranges, availability, existence and permissions belong to
+the backend.
+
+`ApiClient.add_order_item(order, dish, quantity)` sends one authenticated POST
+to `/api/v1/restaurant/order-items/` with exactly `order`, `dish`, `quantity`.
+It performs no GET beforehand. Confirmation requires HTTP 201 and an object
+with exact integer `id`, `order`, `dish`, `quantity` fields and string
+`dish_name`; booleans cannot replace integers. Order and dish must match the
+request. Extra fields are omitted from the screen, and terminal controls in
+the dish name are escaped.
+
+The confirmation shows Item ID, Order ID, Dish ID, Dish name and the resulting
+Quantity. Adding an existing dish increments its quantity on the backend;
+the returned quantity can differ from the increment sent. The client does
+not calculate quantities or totals. After success, Return/Add options allow
+another addition to the same order. The ID is retained only inside this flow,
+never across workspace visits, logout or application sessions.
+
+A 401 returns to sign in; a 403 keeps authentication. Other errors return to
+the workspace. Addition errors do not undo or cast doubt on an already
+confirmed creation. Timeout, network/service failure, incompatible responses
+and interruption during the POST leave the addition unconfirmed. Consult
+`4) Orders` before trying again: an automatic retry could duplicate the
+increment, so the client never retries. An interrupted POST then exits with
+session cleanup. EOF or Ctrl+C during input also exits with cleanup.
+
+Tests use real request preparation, client, menu and shell with simulated
+network and terminal I/O. They cover both entries, repeated additions,
+returned IDs and quantities, cancellation, invalid input, errors, malformed
+responses, terminal controls, secrets, no retries and session isolation.
+They do not prove live HTTP behavior, backend order/dish uniqueness or backend
+CI health, and create no real users or restaurant data.
+
+## Update or remove an order item
+
+Choose `7) Update item quantity`. Enter Item ID, visible in `4) Orders`,
+then New quantity. Use the row's Item ID, not Order ID or Dish ID. The new
+quantity is absolute: entering 2 replaces the previous quantity with 2.
+Entering 0 removes the row. Leaving either field empty cancels without a
+request and returns to the workspace. Invalid integer syntax repeats only
+that field. All integers are sent unchanged; the backend decides ranges,
+availability and permissions. Unavailable dishes are not blocked locally.
+
+For zero, the confirmation shows Item ID, `0) Cancel` and `1) Remove item`.
+Invalid choices repeat the confirmation without contacting the backend.
+Cancel returns to the workspace; Remove sends one PATCH. Nonzero quantities
+send one PATCH immediately after input.
+
+`ApiClient.update_order_item_quantity(item_id, quantity)` sends an
+authenticated PATCH to `/api/v1/restaurant/order-items/{id}/` with exactly
+`{"quantity": quantity}`. It performs no preliminary GET, PUT or DELETE.
+Without a local token, no request is sent. Nonzero updates require HTTP 200
+and an object containing exact integer `id`, `order`, `dish`, `quantity` and
+string `dish_name`; booleans are rejected. ID and quantity must match the
+request. The confirmation shows only these fields with safe terminal output.
+Extra fields are ignored by the screen. Zero requires HTTP 204, returns
+`None` without parsing JSON and confirms only the removed Item ID.
+
+Success and errors return to the workspace, except that 401 returns to sign
+in. A 403 keeps authentication. Other rejections never confirm a change.
+Timeouts, network/service failures and incompatible responses leave the
+outcome unconfirmed: consult `4) Orders` before trying again. There is no
+automatic retry. An interruption during PATCH gives the same warning, then
+exits with session cleanup. EOF or Ctrl+C during input also exits with cleanup.
+No selection persists across workspace visits or sessions. The client does
+not recalculate quantities, prices or totals.
+
+Quantity tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O, including adversarial responses,
+confirmation loops, secret-safe errors, explicit retries and cleanup. They
+create no real users or restaurant data and do not prove live HTTP or CI.
+
+## Create a dish
+
+Choose `8) Create dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible for all
+authenticated users. Enter Name and Category code as text. The guide lists
+APP (Appetizer), FIR (First Course), MAI (Main Course), DES (Dessert) and
+DRI (Drink). Text is sent exactly as entered, without normalization or local
+category validation. Enter Price as an integer in the API's unit, without
+currency or conversion. Invalid integer syntax repeats only Price; integer
+ranges and all domain rules belong to the backend.
+
+For availability, enter exactly `0` (Unavailable) or `1` (Available). Other
+choices repeat this field without network access. An exactly empty field at
+any step cancels and returns to the workspace without a POST. Price zero and
+unavailable (`False`) are values, not cancellation.
+
+`ApiClient.create_dish(name, category, price, available)` sends one protected
+POST to `/api/v1/restaurant/dishes/` with only these four fields and no prior
+GET. A missing local token prevents network access. Confirmation requires
+HTTP 201 and an object containing exact integer id/price, string name/category
+and boolean available; booleans cannot replace integers. The panel shows all
+five returned fields, safely escaping terminal controls and omitting extras.
+Returned text may reflect backend normalization. Success returns to the
+workspace; choose `2) Dishes` to reload. There is no cache or automatic repeat.
+
+A 401 returns to sign in; a 403 keeps authentication. Other rejections never
+confirm creation. Timeouts, service failures, incompatible responses and an
+interrupted POST leave the outcome unconfirmed: consult `2) Dishes` before
+trying again. The client never retries automatically. An interrupted POST
+then exits with normal session cleanup. EOF or Ctrl+C during input also exits
+with cleanup.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated network and terminal I/O, including adversarial responses, explicit
+retries, secrets and cookie cleanup. They create no real users or restaurant
+data and do not prove live HTTP behavior or remote CI health.
+
+## Update a dish
+
+Choose `9) Update dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action remains visible to all
+authenticated users without inferring their role. Enter Dish ID as an integer;
+empty input cancels. Invalid integer syntax repeats only that field.
+
+For the subsequent Name, Category code, Price and Availability fields,
+**empty input means leave unchanged**. This screen cannot set an empty string.
+Nonempty text is sent exactly as entered, without stripping, uppercasing or
+local category checks. The category guide shows APP (Appetizer), FIR (First
+Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price is an integer
+in the API's unit, without currency, conversion or local ranges. Invalid
+integer syntax repeats Price. Availability accepts exactly `0` (Unavailable),
+`1` (Available) or empty (unchanged); other choices repeat only this field.
+Price zero and availability `False` are supplied values, not omissions.
+
+If all fields are omitted, `No changes requested.` returns to the workspace
+without a request. Otherwise a safe panel shows Dish ID and only the proposed
+changes, with `0) Cancel` and `1) Apply changes`. Invalid choices repeat the
+confirmation without network access. Cancel returns without a request.
+Apply sends one PATCH and returns to the workspace after its result.
+
+`ApiClient.update_dish(dish_id, name=None, category=None, price=None,
+available=None)` omits fields whose value is `None`. It sends one protected
+PATCH to `/api/v1/restaurant/dishes/{id}/` with only supplied fields. An empty
+update raises `ApiError` before network access. A missing token also prevents
+network access. There is no preliminary GET, cache or optimistic update.
+The backend restricts detail changes for dishes present in orders, while
+allowing availability changes. A refusal is handled as received; the client
+never retries with a reduced payload. The user can explicitly start a new
+update supplying only Availability.
+
+Confirmation requires HTTP 200 and a complete object with exact integer
+id/price, string name/category and boolean available. Boolean values cannot
+replace integers, and the returned ID must match Dish ID. Missing fields,
+wrong types, a different ID or unexpected status raise `InvalidResponseError`.
+The result panel shows all five returned values, with terminal controls
+escaped and extra fields omitted. Returned text may reflect backend
+normalization; it need not equal the input. Choose `2) Dishes` to reload.
+
+A 401 returns to login; a 403 keeps authentication. Other rejections never
+confirm an update. Timeout, network/service failures and incompatible responses
+leave the outcome unconfirmed: consult `2) Dishes` before trying again.
+There is no automatic retry. An interruption during PATCH gives the same
+warning, then exits with session cleanup. EOF or Ctrl+C during input also
+exits with cleanup. Passwords and tokens remain hidden and cookies are cleared.
+
+Update tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O. They include partial payloads, validation,
+confirmation loops, rejections, adversarial responses, explicit availability
+changes after detail refusal, terminal controls and secret/cookie cleanup.
+They create no real users or restaurant data and do not prove live HTTP or CI.
+
+## Delete a dish
+
+Choose `10) Delete dish` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible for all
+authenticated users without inferring their role. Enter Dish ID as an integer;
+empty input cancels and invalid syntax repeats only that field. All integers
+are sent unchanged, without local ranges or preliminary GET requests.
+
+The confirmation shows Dish ID, `0) Cancel` and `1) Delete dish`. It deletes
+the dish, not an order item. Invalid choices repeat the confirmation without
+network access. Cancel returns to the workspace without a DELETE.
+
+`ApiClient.delete_dish(dish_id)` sends one authenticated DELETE to
+`/api/v1/restaurant/dishes/{id}/` without a payload. A missing local token
+prevents network access. Only HTTP 204 confirms deletion; the client returns
+`None` without parsing JSON. Confirmation shows only the requested Dish ID.
+Choose `2) Dishes` to reload. There is no cache or optimistic removal.
+
+The backend rejects deletion with HTTP 400 when a dish appears in order rows.
+The client handles this refusal without checking orders first, deleting rows
+or changing availability. A 401 returns to login; a 403 keeps authentication.
+Other rejections never confirm deletion. A 404 remains a refusal even if its
+message says the dish was already deleted.
+
+Timeouts, network/service failures and unexpected responses leave the outcome
+unconfirmed: consult `2) Dishes` before trying again. There is no automatic
+retry. An interruption during DELETE gives the same warning, then exits with
+session cleanup. EOF or Ctrl+C before sending exits with cleanup without
+reporting an uncertain outcome. Passwords and tokens stay hidden and cookies
+are cleared.
+
+Deletion tests exercise the real client, request preparation, menu and shell
+with simulated terminal/network I/O, including adversarial responses,
+confirmation loops, explicit attempts after refusal and secret/cookie cleanup.
+They create no real users or restaurant data and do not prove live HTTP or CI.
 
 ## Live demo: backend and TUI in two terminals
 
@@ -148,7 +423,8 @@ poetry run python manage.py runserver 127.0.0.1:8000
 
 For a fresh backend installation or pending migrations, run
 `poetry run python manage.py migrate` in that backend directory before starting
-the server. Reuse the existing database and accounts; do not reload demo fixtures.
+the server. Reuse the existing database and accounts; do not reload demo
+fixtures.
 
 Start the TUI in a second terminal:
 
@@ -169,8 +445,9 @@ Demo: choose `2) Dishes`, `3) Tables`, then `2) Dishes` again. Each selection
 reloads backend data and returns to the menu. Verify HTTP 200 in terminal 1:
 `GET /api/v1/restaurant/dishes/` and `GET /api/v1/restaurant/tables/`.
 
-After login, choose `0) Logout`: the username prompt should return. Log in again,
-then choose `1) Exit`: the process should end after attempting remote logout.
+After login, choose `0) Logout`: the username prompt should return. Log in
+again, then choose `1) Exit`: the process should end after attempting remote
+logout.
 Try an invalid menu choice to see the menu again. EOF or Ctrl+C also exits.
 Passwords stay hidden. A failed login allows another attempt; a failed remote
 logout reports an error while local authentication remains cleared.
@@ -186,9 +463,48 @@ the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
 
 ## Terminal presentation
 
-Sign-in and workspace panels separate session actions from resource reads.
-Dish and table screens show a record count and aligned fields in cards,
+Sign-in and workspace panels separate session actions, resource reads
+and creation/order actions.
+Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Menu numbers, HTTP requests, permissions and cleanup are unchanged.
+Choices 0 through 9 retain their actions; choice 10 deletes a dish
+after explicit confirmation.
+
+
+## Create a table
+
+Choose `11) Create table` after login. This operation requires membership in
+`managers`; the backend checks permissions. The action stays visible to all
+authenticated users without inferring their role. Enter Table number as an
+integer. Empty input cancels and returns to the workspace without a POST.
+Invalid integer syntax repeats only this field. Zero and all other integers
+are sent unchanged; uniqueness and number ranges belong to the backend.
+Table number identifies the displayed number, while Table ID is the identity
+assigned by the backend. Tables have no seats, capacity or state fields in
+this contract.
+
+`ApiClient.create_table(number)` sends one authenticated POST to
+`/api/v1/restaurant/tables/` with exactly `{"number": number}` and no prior
+GET. A missing local token prevents network access. Confirmation requires
+HTTP 201 and an object containing exact integer `id` and `number` fields;
+booleans are rejected. The panel shows only the returned Table ID and Table
+number, omitting extra fields. No identity or value is inferred locally.
+Success returns to the workspace; choose `3) Tables` to reload. There is no
+cache, order creation or additional transition.
+
+A 401 returns to login; a 403 keeps authentication. A 400, including duplicate
+or invalid numbers, never confirms creation or suggests an alternative number.
+Timeouts, network/service failures, unexpected success/redirect statuses and
+incompatible responses leave the outcome unconfirmed: consult `3) Tables`
+before trying again. There is no automatic retry. An interruption during the
+POST gives the same warning, then exits with session cleanup. EOF or Ctrl+C
+before sending exits with cleanup without an uncertain outcome. Passwords and
+tokens stay hidden, and cookies are cleared.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated network and terminal I/O. They cover cancellation, syntax, returned
+IDs and numbers, rejections, adversarial responses, explicit retries, resource
+guidance and secret/cookie cleanup. They create no real users or restaurant
+data and do not prove live HTTP behavior or remote CI health.
