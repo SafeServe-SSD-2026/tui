@@ -3,7 +3,7 @@
 Python terminal client for SafeServe with token login, an authenticated
 menu, backend resource reads, dish creation, partial updates and deletion,
 table creation, number updates and deletion, order opening, dish
-addition and item quantity changes.
+addition, item quantity changes and explicit order deletion.
 Domain validation
 belongs to the backend. Resource screens remain read-only; separate actions
 change dishes, tables, orders and their rows.
@@ -157,7 +157,7 @@ response with a safe error. Each row's `order` must match its parent order's
 for integers.
 Extra fields are preserved by the client and omitted from the screen.
 The screen does not duplicate numeric limits or business relationships.
-There is no cache, order cancellation, filtering or pagination.
+There is no cache, filtering or pagination.
 Use the separate quantity action to update or remove a row.
 
 Order tests exercise the real client and menu with simulated network and
@@ -587,3 +587,35 @@ simulated terminal/network I/O, including adversarial responses, repeated
 confirmations, explicit attempts after refusal and secret/cookie cleanup.
 They create or delete no real users or restaurant data and do not prove live
 HTTP behavior or remote CI health.
+
+
+## Delete an order
+
+Choose `14) Delete order` after login. The backend requires membership in
+`managers`; the action remains visible to all authenticated users.
+Enter Order ID from `4) Orders`, not Item ID, Table ID or table number.
+Empty input cancels. Invalid integer syntax repeats the field. IDs have no
+local numeric limits.
+
+The confirmation shows Order ID and explains that the order and its rows
+are deleted while the table and dishes remain. This is not a payment and
+no history is retained. Choose `0) Cancel` or `1) Delete order`. Other input
+repeats confirmation without a request.
+
+`ApiClient.delete_order(order_id)` sends one authenticated DELETE to
+`/api/v1/restaurant/orders/{order_id}/` without a payload. Only HTTP 204
+confirms deletion; the client returns `None` without parsing JSON.
+`ORDER DELETED` shows the requested ID and returns to the menu. Choose
+`4) Orders` to reload. No automatic GET, retry, cache or separate DELETE
+for rows, tables or dishes is performed. Effects belong to the backend.
+
+Missing local authentication prevents network access. A 401 returns to login;
+a 403 keeps the session. A 404 is a refusal, never proof of deletion.
+Timeout, transport/service failure or incompatible status leaves the outcome
+unconfirmed: consult `4) Orders` before trying again. Ctrl+C during DELETE
+shows the same warning, then exits with session cleanup. EOF or Ctrl+C before
+sending exits with cleanup without reporting an uncertain outcome.
+Tokens and passwords stay hidden; cookies are cleared.
+
+Tests exercise the real client, menu, shell and CLI with simulated terminal
+and network I/O. They do not prove live HTTP behavior or remote CI health.

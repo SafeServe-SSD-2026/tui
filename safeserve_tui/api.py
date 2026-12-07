@@ -222,6 +222,12 @@ class ApiClient:
             requires_auth=True, expected_status=204,
         )
 
+    def delete_order(self, order_id: int) -> None:
+        self._request(
+            "DELETE", f"api/v1/restaurant/orders/{order_id}/",
+            requires_auth=True, expected_status=204,
+        )
+
     def create_order(self, table: int, seats: int) -> dict[str, Any]:
         data = self._request(
             "POST", "api/v1/restaurant/orders/",
