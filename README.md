@@ -131,6 +131,46 @@ A 401 clears that state; a 403 preserves it. `logout()` posts to
 `/api/v1/auth/logout/` when authenticated and always clears local state, while
 remote failures still raise an error. Without a token, logout is local only.
 
+## Roles and session menus
+
+After each successful login, the shell calls `ApiClient.acquire_roles()`
+once, before displaying any operational action. Login still stores only the
+token. The new method sends an authenticated GET without a payload to
+`/api/v1/auth/user/`; only HTTP 200 confirms acquisition.
+
+The profile must be an object with `roles`, a list containing only `waiters`
+and `managers`, without duplicates. Other profile fields are ignored and
+never retained or displayed. Roles are stored only in memory as a
+`frozenset`; `None` means unavailable, while an empty set is a valid result.
+Role order does not affect navigation.
+
+| Acquired roles | Available choices |
+| --- | --- |
+| `managers`, including both groups | Existing complete menu, 0–14 |
+| Only `waiters` | Existing choices 0–7 |
+| Empty list | `No operational role`; only 0 Logout and 1 Exit |
+| Acquisition failed or incompatible | `Roles unavailable`; only 0 Logout and 1 Exit if still authenticated |
+
+Hidden choices are absent from dispatch as well as the panel. Menus are
+rebuilt from the current session snapshot; a previous user's menu cannot
+carry over. A new acquisition first discards previous roles, even on failure.
+New login, logout, HTTP 401 and final cleanup clear roles with the token.
+A 401 returns to sign in. A profile 403 keeps authentication with no
+operational menu; an operation 403 keeps both authentication and roles.
+Failures never imply a waiter or manager fallback. Sign out and sign in
+again to acquire a new snapshot; there is no polling or automatic retry.
+
+This menu is a navigation snapshot. Restaurant methods continue to send
+requests without duplicating server authorization; the backend checks every
+request, including group changes made after login.
+
+Requires a backend implementing the current-user roles contract, verified
+locally at commit `a4b782d3003851546a4ca78a97458e5144f632e1`.
+An older backend without `roles` leaves only session actions available.
+This local compatibility check does not establish a merge into remote main
+or deployment. Tests simulate the agreed contract, network and terminal;
+they do not prove live HTTP behavior or remote CI health.
+
 ## Resource reads
 
 After login, `ApiClient.list_dishes()`, `ApiClient.list_tables()` and
@@ -288,13 +328,13 @@ create no real users or restaurant data and do not prove live HTTP or CI.
 ## Create a dish
 
 Choose `8) Create dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible for all
-authenticated users. Enter Name and Category code as text. The guide lists
-APP (Appetizer), FIR (First Course), MAI (Main Course), DES (Dessert) and
-DRI (Drink). Text is sent exactly as entered, without normalization or local
-category validation. Enter Price as an integer in the API's unit, without
-currency or conversion. Invalid integer syntax repeats only Price; integer
-ranges and all domain rules belong to the backend.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Name and Category code as text. The guide lists APP (Appetizer),
+FIR (First Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Text is
+sent exactly as entered, without normalization or local category validation.
+Enter Price as an integer in the API's unit, without currency or conversion.
+Invalid integer syntax repeats only Price; integer ranges and all domain rules
+belong to the backend.
 
 For availability, enter exactly `0` (Unavailable) or `1` (Available). Other
 choices repeat this field without network access. An exactly empty field at
@@ -325,9 +365,9 @@ data and do not prove live HTTP behavior or remote CI health.
 ## Update a dish
 
 Choose `9) Update dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action remains visible to all
-authenticated users without inferring their role. Enter Dish ID as an integer;
-empty input cancels. Invalid integer syntax repeats only that field.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Dish ID as an integer; empty input cancels. Invalid integer syntax
+repeats only that field.
 
 For the subsequent Name, Category code, Price and Availability fields,
 **empty input means leave unchanged**. This screen cannot set an empty string.
@@ -379,10 +419,10 @@ They create no real users or restaurant data and do not prove live HTTP or CI.
 ## Delete a dish
 
 Choose `10) Delete dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible for all
-authenticated users without inferring their role. Enter Dish ID as an integer;
-empty input cancels and invalid syntax repeats only that field. All integers
-are sent unchanged, without local ranges or preliminary GET requests.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Dish ID as an integer; empty input cancels and invalid syntax
+repeats only that field. All integers are sent unchanged, without local ranges
+or preliminary GET requests.
 
 The confirmation shows Dish ID, `0) Cancel` and `1) Delete dish`. It deletes
 the dish, not an order item. Invalid choices repeat the confirmation without
@@ -439,7 +479,8 @@ Sign in using an existing active account. If the local demo account was created
 with the values documented in `auth_demo.py`, use username `auth-demo` and
 password `Maple!83-Cloud#61` (public local demo credentials only).
 An active account must belong to `managers` or `waiters` to read restaurant
-data; otherwise reads show `Access denied.` Existing lists may be empty.
+data; accounts without either role see `No operational role`.
+Existing lists may be empty.
 No account or restaurant data is created by this walkthrough.
 
 Demo: choose `2) Dishes`, `3) Tables`, then `2) Dishes` again. Each selection
@@ -470,21 +511,21 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 12 retain their actions; choice 13 deletes a table
-after explicit confirmation.
+Choices retain their existing numbers: managers have 0–14 and
+waiters have 0–7. Choice 13 deletes a table and choice 14 deletes
+an order, both after explicit confirmation.
 
 
 ## Create a table
 
 Choose `11) Create table` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible to all
-authenticated users without inferring their role. Enter Table number as an
-integer. Empty input cancels and returns to the workspace without a POST.
-Invalid integer syntax repeats only this field. Zero and all other integers
-are sent unchanged; uniqueness and number ranges belong to the backend.
-Table number identifies the displayed number, while Table ID is the identity
-assigned by the backend. Tables have no seats, capacity or state fields in
-this contract.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Table number as an integer. Empty input cancels and returns to the
+workspace without a POST. Invalid integer syntax repeats only this field. Zero
+and all other integers are sent unchanged; uniqueness and number ranges belong
+to the backend. Table number identifies the displayed number, while Table ID is
+the identity assigned by the backend. Tables have no seats, capacity or state
+fields in this contract.
 
 `ApiClient.create_table(number)` sends one authenticated POST to
 `/api/v1/restaurant/tables/` with exactly `{"number": number}` and no prior
@@ -514,13 +555,12 @@ data and do not prove live HTTP behavior or remote CI health.
 ## Update a table number
 
 Choose `12) Update table` after login. Membership in `managers` is required;
-the backend checks permissions. The action stays visible to all authenticated
-users without inferring their role. Enter Table ID, the table's unchanged
-identity, then New table number, its proposed displayed number. Both use the
-integer parser. Empty input in either field cancels without a request and
-returns to the workspace. Invalid syntax repeats only that field. Zero and
-all other integers are sent unchanged; ranges and uniqueness belong to the
-backend.
+the backend checks permissions. The action is available in manager menus. Enter
+Table ID, the table's unchanged identity, then New table number, its proposed
+displayed number. Both use the integer parser. Empty input in either field
+cancels without a request and returns to the workspace. Invalid syntax repeats
+only that field. Zero and all other integers are sent unchanged; ranges and
+uniqueness belong to the backend.
 
 The confirmation shows Table ID and New table number, with `0) Cancel` and
 `1) Apply changes`. Invalid choices repeat this panel without network access.
@@ -555,10 +595,10 @@ not prove live HTTP behavior or remote CI health.
 ## Delete a table
 
 Choose `13) Delete table` after login. Membership in `managers` is required;
-the backend checks permissions. The action stays visible to all authenticated
-users without inferring their role. Enter Table ID, visible in `3) Tables`,
-not the displayed table number. Empty input cancels and invalid integer syntax
-repeats only that field. All integers are sent unchanged without local ranges.
+the backend checks permissions. The action is available in manager menus. Enter
+Table ID, visible in `3) Tables`, not the displayed table number. Empty input
+cancels and invalid integer syntax repeats only that field. All integers are
+sent unchanged without local ranges.
 
 The confirmation shows Table ID, `0) Cancel` and `1) Delete table`. Invalid
 choices repeat this panel without network access. Cancel returns to the
@@ -592,7 +632,7 @@ HTTP behavior or remote CI health.
 ## Delete an order
 
 Choose `14) Delete order` after login. The backend requires membership in
-`managers`; the action remains visible to all authenticated users.
+`managers`; the action is available in manager menus.
 Enter Order ID from `4) Orders`, not Item ID, Table ID or table number.
 Empty input cancels. Invalid integer syntax repeats the field. IDs have no
 local numeric limits.
