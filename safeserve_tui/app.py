@@ -1,5 +1,7 @@
 """Interactive login and authenticated application menu."""
 
+import re
+
 from safeserve_tui.api import (
     AccessDeniedError,
     ApiClient,
@@ -28,6 +30,39 @@ DISH_CATEGORY_GUIDE = (
 )
 
 
+def parse_euros(value: str) -> int:
+    """Convert exact EUR syntax to integer cents without domain limits."""
+    if re.fullmatch(r"[+-]?[0-9]+[.,][0-9]{2}", value) is None:
+        raise ValueError("Invalid EUR format.")
+    sign = -1 if value.startswith("-") else 1
+    digits = value.lstrip("+-").replace(",", ".")
+    euros, cents = digits.split(".")
+    return sign * (int(euros) * 100 + int(cents))
+
+
+def format_cents(value: int) -> str:
+    """Present received integer cents in EUR without rounding or limits."""
+    if type(value) is not int:
+        raise TypeError("Expected integer cents.")
+    euros, cents = divmod(abs(value), 100)
+    sign = "-" if value < 0 else ""
+    return f"{sign}{euros},{cents:02d} €"
+
+
+def _read_price(empty_action: str = "cancel") -> int | None:
+    while True:
+        value = read_text("Price (EUR, e.g. 12,50 or 12.50): ")
+        if value == "":
+            return None
+        try:
+            return parse_euros(value)
+        except ValueError:
+            show_error(
+                "Enter EUR with two decimals (12,50 or 12.50), "
+                f"or leave empty to {empty_action}.",
+            )
+
+
 def _resource_records(
     items: list[dict[str, object]], fields: dict[str, type],
 ) -> list[list[str]]:
@@ -39,7 +74,10 @@ def _resource_records(
         ):
             raise ApiError("Incompatible server response.")
         lines.append([
-            f"{field + ':':<11}{safe_text(item[field])}" for field in fields
+            f"{field + ':':<11}"
+            + (format_cents(item[field]) if field == "price"
+               else safe_text(item[field]))
+            for field in fields
         ])
     return lines
 
@@ -57,7 +95,7 @@ def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
             f"Order ID:  {order['id']}",
             f"Table ID:  {order['table']}",
             f"Seats:     {order['seats']}",
-            f"Total:     {order['total']}",
+            f"Total:     {format_cents(order['total'])}",
         ]
         if not order["items"]:
             lines.append("No items in this order.")
@@ -141,7 +179,9 @@ def _confirm_dish_update(
     while True:
         show_panel("PROPOSED CHANGES", [
             f"Dish ID: {dish_id}",
-            *(f"{field}: {safe_text(value)}"
+            *(f"{field}: "
+              + (format_cents(value) if field == "price"
+                 else safe_text(value))
               for field, value in changes.items()),
             "0) Cancel",
             "1) Apply changes",
@@ -248,7 +288,7 @@ def run(server: str) -> int:
         if category == "":
             print("Dish creation cancelled.")
             return
-        price = _read_integer("Price")
+        price = _read_price()
         if price is None:
             print("Dish creation cancelled.")
             return
@@ -299,7 +339,7 @@ def run(server: str) -> int:
         ])
         name = read_text("Name: ")
         category = read_text("Category code: ")
-        price = _read_integer("Price", "leave unchanged")
+        price = _read_price("leave unchanged")
         while True:
             show_panel("AVAILABILITY", [
                 "Leave empty to leave unchanged.",

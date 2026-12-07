@@ -186,8 +186,9 @@ Choose `4) Orders` to reload orders and return to the workspace menu.
 Each order shows Order ID, Table ID, Seats and Total. Its nested rows show
 Item ID, Order ID, Dish ID, Dish name and Quantity. Table and dish values are
 IDs; the screen does not fetch other resources to enrich them. Both lists
-keep their received order. Total remains the received integer, including zero,
-without currency, conversion or recalculation.
+keep their received order. Total is displayed in EUR with two decimals
+(e.g. `1250` cents becomes `12,50 €`), including zero and negative values.
+The backend alone calculates totals; the client only formats received cents.
 
 An empty order list shows `No orders available.` An order with no rows shows
 `No items in this order.` Required fields and exact protocol types are checked
@@ -332,9 +333,14 @@ Choose `8) Create dish` after login. This operation requires membership in
 menus. Enter Name and Category code as text. The guide lists APP (Appetizer),
 FIR (First Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Text is
 sent exactly as entered, without normalization or local category validation.
-Enter Price as an integer in the API's unit, without currency or conversion.
-Invalid integer syntax repeats only Price; integer ranges and all domain rules
-belong to the backend.
+Enter Price in EUR with exactly two decimals, e.g. `12,50` or `12.50`.
+ASCII digits and an optional leading `+` or `-` are accepted. Spaces, currency
+symbols, thousands separators, scientific notation and other precision are
+rejected without normalization or rounding. Invalid syntax repeats only Price
+without restaurant requests. Zero, negative and large valid amounts are
+converted exactly; ranges and all domain rules belong to the backend.
+Internally and in API JSON, prices remain integer cents: `12,50` sends `1250`.
+An exactly empty price cancels; `0,00` sends `0`.
 
 For availability, enter exactly `0` (Unavailable) or `1` (Available). Other
 choices repeat this field without network access. An exactly empty field at
@@ -346,7 +352,8 @@ POST to `/api/v1/restaurant/dishes/` with only these four fields and no prior
 GET. A missing local token prevents network access. Confirmation requires
 HTTP 201 and an object containing exact integer id/price, string name/category
 and boolean available; booleans cannot replace integers. The panel shows all
-five returned fields, safely escaping terminal controls and omitting extras.
+five returned fields, formatting price in EUR with two decimals, safely
+escaping terminal controls and omitting extras.
 Returned text may reflect backend normalization. Success returns to the
 workspace; choose `2) Dishes` to reload. There is no cache or automatic repeat.
 
@@ -373,15 +380,19 @@ For the subsequent Name, Category code, Price and Availability fields,
 **empty input means leave unchanged**. This screen cannot set an empty string.
 Nonempty text is sent exactly as entered, without stripping, uppercasing or
 local category checks. The category guide shows APP (Appetizer), FIR (First
-Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price is an integer
-in the API's unit, without currency, conversion or local ranges. Invalid
-integer syntax repeats Price. Availability accepts exactly `0` (Unavailable),
+Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price uses the
+same EUR syntax as Create dish: `12,50` or `12.50`, exactly two decimals,
+ASCII digits and an optional leading sign, without local domain ranges.
+Invalid monetary syntax repeats only Price. Valid input converts exactly to
+integer cents for the API. An exactly empty price is omitted; `0,00` sends `0`.
+Availability accepts exactly `0` (Unavailable),
 `1` (Available) or empty (unchanged); other choices repeat only this field.
 Price zero and availability `False` are supplied values, not omissions.
 
 If all fields are omitted, `No changes requested.` returns to the workspace
 without a request. Otherwise a safe panel shows Dish ID and only the proposed
-changes, with `0) Cancel` and `1) Apply changes`. Invalid choices repeat the
+changes, with prices in EUR with two decimals, `0) Cancel` and
+`1) Apply changes`. Invalid choices repeat the
 confirmation without network access. Cancel returns without a request.
 Apply sends one PATCH and returns to the workspace after its result.
 
@@ -399,9 +410,10 @@ Confirmation requires HTTP 200 and a complete object with exact integer
 id/price, string name/category and boolean available. Boolean values cannot
 replace integers, and the returned ID must match Dish ID. Missing fields,
 wrong types, a different ID or unexpected status raise `InvalidResponseError`.
-The result panel shows all five returned values, with terminal controls
-escaped and extra fields omitted. Returned text may reflect backend
-normalization; it need not equal the input. Choose `2) Dishes` to reload.
+The result panel shows all five returned values, formatting price in EUR
+with two decimals, with terminal controls escaped and extra fields omitted.
+Returned text may reflect backend normalization; it need not equal the input.
+Choose `2) Dishes` to reload.
 
 A 401 returns to login; a 403 keeps authentication. Other rejections never
 confirm an update. Timeout, network/service failures and incompatible responses
@@ -496,8 +508,12 @@ logout reports an error while local authentication remains cleared.
 `--server` is mandatory. The application uses real HTTP and backend data;
 only automated tests simulate network I/O. There is no application demo data.
 Dishes show id, name, category, price and available, including unavailable
-dishes; tables show id and number. Both keep server order. Prices remain
-received integers without currency or conversion. Empty lists are explicit.
+dishes; tables show id and number. Both keep server order. Prices and order
+totals display EUR with two decimals and no thousands separators:
+`1250` becomes `12,50 €`, `5` becomes `0,05 €`, `0` becomes `0,00 €`, and
+`-5` becomes `-0,05 €`. This presentation preserves received values exactly;
+internal values and API JSON remain integer cents. IDs, quantities, seats and
+table numbers remain numbers. Empty lists are explicit.
 Incompatible fields are rejected and nonprintable characters are escaped.
 A 401 returns to login; a 403 keeps authentication. To show recovery, stop
 the backend with Ctrl+C, select `2`, restart the backend, then select `2`.

@@ -297,6 +297,8 @@ def test_resource_reads_reload_and_return_to_menu(io, capsys, resource):
     assert f"{choice}) {path.title()}" in output.out
     assert output.out.count(f"Loading {path}...") == 2
     for field, value in row.items():
+        if field == "price":
+            value = "1,23 €"
         assert f"{field + ':':<11}{value}" in output.out
     assert output.out.index(line) < output.out.index("id:        0")
     assert f"No {path} available." in output.out
@@ -358,7 +360,8 @@ def test_incompatible_resource_response_is_not_empty(io, capsys, data):
 
 @pytest.mark.parametrize("field, bad", [
     ("id", True), ("name", 1), ("category", None),
-    ("price", "123"), ("available", 0),
+    ("price", "123"), ("price", True), ("price", False),
+    ("available", 0),
 ])
 def test_bad_dish_fields_never_print_partial_lists(io, capsys, field, bad):
     reader, _, send = io
@@ -391,7 +394,7 @@ def test_resource_text_escapes_terminal_controls(io, capsys, field):
     )
     assert "".join(ascii(char)[1:-1] for char in controls) in unwrapped
     assert all(char.isprintable() or char == "\n" for char in output.out)
-    assert "price:     -1" in output.out and output.err == ""
+    assert "price:     -0,01 €" in output.out and output.err == ""
     for secret in ("private-password", "private-token"):
         assert secret not in output.out + output.err
 
@@ -509,11 +512,11 @@ def test_orders_reload_and_return_to_menu(io, capsys, orders):
     assert output.out.count("Loading orders...") == 2
     for label, value in [
         ("Order ID", 91), ("Table ID", 37), ("Seats", 4),
-        ("Total", 1234567890123456789), ("Item ID", 81),
+        ("Total", "12345678901234567,89 €"), ("Item ID", 81),
         ("Order ID", 91), ("Dish ID", 62), ("Dish name", "Soup"),
         ("Quantity", 3), ("Item ID", 12), ("Order ID", 91),
         ("Dish ID", 24), ("Dish name", "Bread"), ("Quantity", 2),
-        ("Table ID", 10), ("Seats", 1), ("Total", 0),
+        ("Table ID", 10), ("Seats", 1), ("Total", "0,00 €"),
     ]:
         assert f"{label + ':':<11}{value}" in output.out
     assert output.out.index("Order ID:  91") < output.out.index("Order ID:  2")
@@ -676,7 +679,7 @@ def test_orders_only_validate_structure_and_ignore_extra_fields(
     output = capsys.readouterr()
     assert output.err == ""
     for line in (
-        "Order ID:  -7", "Table ID:  0", "Seats:     -1", "Total:     -99",
+        "Order ID:  -7", "Table ID:  0", "Seats:     -1", "Total:     -0,99 €",
         "Item ID:   -5", "Dish ID:   -3",
         "Dish name: Bread", "Quantity:  0",
     ):
