@@ -2,7 +2,8 @@
 
 Python terminal client for SafeServe with token login, an authenticated
 menu, backend resource reads, dish creation, partial updates and deletion,
-table creation, order opening, dish addition and item quantity changes.
+table creation and number updates, order opening, dish addition and
+item quantity changes.
 Domain validation
 belongs to the backend. Resource screens remain read-only; separate actions
 change dishes, tables, orders and their rows.
@@ -508,3 +509,44 @@ simulated network and terminal I/O. They cover cancellation, syntax, returned
 IDs and numbers, rejections, adversarial responses, explicit retries, resource
 guidance and secret/cookie cleanup. They create no real users or restaurant
 data and do not prove live HTTP behavior or remote CI health.
+
+
+## Update a table number
+
+Choose `12) Update table` after login. Membership in `managers` is required;
+the backend checks permissions. The action stays visible to all authenticated
+users without inferring their role. Enter Table ID, the table's unchanged
+identity, then New table number, its proposed displayed number. Both use the
+integer parser. Empty input in either field cancels without a request and
+returns to the workspace. Invalid syntax repeats only that field. Zero and
+all other integers are sent unchanged; ranges and uniqueness belong to the
+backend.
+
+The confirmation shows Table ID and New table number, with `0) Cancel` and
+`1) Apply changes`. Invalid choices repeat this panel without network access.
+Cancel returns to the workspace. Apply sends one PATCH, with no prior GET,
+cache or optimistic update. It does not create tables or change order links.
+
+`ApiClient.update_table(table_id, number)` sends an authenticated PATCH to
+`/api/v1/restaurant/tables/{id}/` with exactly `{"number": number}`. Without a
+local token, no request is sent. Confirmation requires HTTP 200 and an object
+with exact integer `id` and `number` fields; booleans are rejected. Both must
+match the request. Missing fields, incompatible types, mismatched values or
+unexpected success/redirect statuses raise `InvalidResponseError`. Extra
+fields are omitted from the screen. The result shows the returned Table ID
+and Table number, then returns to the workspace. Choose `3) Tables` to reload.
+This contract contains no seats, capacity, availability or state fields.
+
+A 401 returns to login; a 403 keeps authentication. Rejections, including
+400 for a duplicate number and 404 for a missing table, never confirm an
+update or select another number. Timeout, network/service failures and
+incompatible responses leave the outcome unconfirmed: consult `3) Tables`
+before trying again. There is no automatic retry. An interruption during
+PATCH gives the same warning, then exits with session cleanup. EOF or Ctrl+C
+before sending exits with cleanup without an uncertain outcome. Passwords
+and tokens remain hidden, and cookies are cleared.
+
+Tests exercise the real client, request preparation, menu and shell with
+simulated terminal/network I/O, including adversarial responses and explicit
+retries after refusal. They create no real users or restaurant data and do
+not prove live HTTP behavior or remote CI health.
