@@ -20,6 +20,7 @@ from safeserve_tui.terminal import (
     show_error,
     show_panel,
     show_records,
+    show_workspace,
 )
 
 
@@ -721,49 +722,10 @@ def run(server: str) -> int:
                 menu = session_menu()
                 choices = menu.render().splitlines()[1:]
                 print()
-                if len(choices) == 15:
-                    show_panel("SAFESERVE / WORKSPACE", [
-                        "Authenticated | Restaurant workspace",
-                        f"SESSION   {choices[0]:<14} {choices[1]}",
-                        f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
-                        f"{choices[4]}",
-                        f"CREATE    {choices[5]:<20} "
-                        f"{choices[8]:<20} {choices[11]}",
-                        f"ADD       {choices[6]}",
-                        f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
-                        f"{choices[12]}",
-                        f"DELETE    {choices[10]:<26} {choices[13]}",
-                        f"          {choices[14]}",
-                        "Enter a number and press Enter.",
-                        "2 / 3 / 4 reload live data. 5 opens an order.",
-                        "6 adds a dish to an existing order.",
-                        "7 changes an item quantity; zero removes the row.",
-                        "8 creates a dish; requires manager permissions.",
-                        "9 updates a dish; requires manager permissions.",
-                        "10 deletes a dish; requires manager permissions.",
-                        "11 creates a table; requires manager permissions.",
-                        "12 updates a table; requires manager permissions.",
-                        "13 deletes a table; requires manager permissions.",
-                        "14 deletes an order; requires manager permissions.",
-                        "Ctrl+C or EOF exits.",
-                    ])
-                else:
-                    guidance = []
-                    if client.roles == frozenset():
-                        guidance.append("No operational role")
-                    if len(choices) == 8:
-                        guidance.extend([
-                            "2 / 3 / 4 reload live data. 5 opens an order.",
-                            "6 adds a dish to an existing order.",
-                            "7 changes an item quantity; "
-                            "zero removes the row.",
-                        ])
-                    show_panel("SAFESERVE / WORKSPACE", [
-                        "Authenticated | Restaurant workspace",
-                        *choices, *guidance,
-                        "Enter a number and press Enter.",
-                        "Ctrl+C or EOF exits.",
-                    ])
+                role = ("unavailable" if client.roles is None else
+                        "none" if not client.roles else
+                        "manager" if "managers" in client.roles else "waiter")
+                show_workspace(role, choices)
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:

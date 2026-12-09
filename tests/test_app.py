@@ -453,9 +453,9 @@ def test_workspace_explains_navigation_without_exposing_identity(io, capsys):
     assert "SAFESERVE / SIGN IN" in output
     assert "SAFESERVE / WORKSPACE" in output
     assert "Password stays hidden" in output
-    assert "Authenticated" in output
-    assert "Enter a number and press Enter." in output
-    assert "2 / 3 / 4 reload live data" in output
+    assert "ROLE      Manager" in output
+    assert "Enter a number." in output
+    assert "BROWSE" in output and "ADMINISTRATION" in output
     assert "Goodbye." in output
     for secret in ("private-password", "private-token", "backend.example"):
         assert secret not in output
