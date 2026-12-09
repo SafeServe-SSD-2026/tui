@@ -94,3 +94,11 @@ def show_records(
     lines.append("Select this screen again to refresh.")
     print()
     show_panel(title.upper(), lines)
+
+
+def show_workspace(role: str, choices: Iterable[str]) -> None:
+    """Print the workspace using the current terminal dimensions."""
+    from safeserve_tui.workspace import render_workspace
+
+    size = get_terminal_size((80, 24))
+    print(render_workspace(role, choices, size.columns, size.lines), end="")

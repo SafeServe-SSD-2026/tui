@@ -108,6 +108,21 @@ tests/
 The shell connects terminal input, authentication, and the menu builder.
 Current automated tests require no server, database, or credentials.
 
+## Workspace presentation
+
+The authenticated workspace uses a pure, data-only renderer. It keeps the
+existing zero-based menu and dispatch contract, but groups choices into
+Browse, Operate, Administration, and Session sections. Manager workspaces
+expose choices 0-14; waiter workspaces expose 0-7. Empty roles and roles that
+could not be acquired expose only Logout and Exit, with different messages.
+
+The renderer targets an 80x24 minimum terminal and reports when the current
+grid is smaller. It uses plain text, keeps keyboard input unchanged, and does
+not read credentials, call the API, or mutate session state. Terminal resizing
+is applied on the next rendered screen in the current prompt-based mode.
+The app sends Unicode in logical order; BiDi shaping remains a terminal
+emulator responsibility.
+
 ## Continuous integration
 
 GitHub Actions runs `.github/workflows/ci.yml` for pull requests, pushes to
