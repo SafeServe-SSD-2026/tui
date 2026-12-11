@@ -90,12 +90,7 @@ def test_blank_field_cancels_without_post(io, capsys, answers, prompts):
     assert_clean(send, output)
 
 
-
-
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
-
 
 
 @pytest.mark.parametrize("field", ["table", "seats"])
@@ -121,20 +116,6 @@ def test_adversarial_confirmation_requires_exact_integers(
     assert_clean(send, output)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_adversarial_interrupted_post_warns_and_cleans_session(io, capsys):
     reader, _, send = io
     reader.side_effect = ["user", "5", "37", "4"]
@@ -156,10 +137,6 @@ def test_adversarial_interrupted_post_warns_and_cleans_session(io, capsys):
     assert len(order_requests(send)) == 1
     assert send.call_args.args[0].url.endswith("/auth/logout/")
     assert_clean(send, output)
-
-
-
-
 
 
 @pytest.mark.parametrize("changed", [{"table": 38}, {"seats": 5}])
@@ -201,5 +178,3 @@ def test_shell_rejects_mismatched_order_confirmation(io, capsys, changed):
     assert (send.call_args.args[0].headers["Authorization"]
             == "Token private-token")
     assert_clean(send, output)
-
-

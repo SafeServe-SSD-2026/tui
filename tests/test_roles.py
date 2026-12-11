@@ -34,8 +34,6 @@ def test_roles_request_and_immutable_snapshot(
     assert "private-profile" not in repr(client.__dict__)
 
 
-
-
 @pytest.mark.parametrize("profile", [
     {"roles": ["staff"]},
     {"roles": ["managers", "managers"]},
@@ -53,14 +51,6 @@ def test_invalid_profile_erases_previous_roles(
         client.acquire_roles()
     assert client.roles is None and client.authenticated
     send.assert_called_once()
-
-
-
-
-
-
-
-
 
 
 @pytest.fixture
@@ -215,16 +205,6 @@ def test_authorization_errors_preserve_only_correct_session(
         assert "8) Create dish" not in output.out
 
 
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.parametrize("fields", [
     {"is_staff": True, "is_superuser": True, "username": "managers"},
 ])
@@ -241,9 +221,3 @@ def test_profile_flags_never_supply_missing_roles(
     assert "Roles unavailable" in output.err
     assert "8) Create dish" not in output.out
     operations.assert_not_called()
-
-
-
-
-
-

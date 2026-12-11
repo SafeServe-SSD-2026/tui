@@ -24,8 +24,6 @@ def test_password_uses_hidden_input_without_normalizing(monkeypatch, capsys):
     assert output.out == output.err == ""
 
 
-
-
 @pytest.mark.parametrize("interruption", [EOFError])
 @pytest.mark.parametrize("reader", [read_text, read_password])
 def test_interruption_cancels_input(interruption, reader, monkeypatch):
@@ -45,17 +43,6 @@ def test_items_are_displayed(items, expected, capsys):
     assert capsys.readouterr().out == expected
 
 
-
-
-
-
-
-
-
-
-
-
-
 def test_resource_cards_include_count_and_empty_state(capsys):
     from safeserve_tui import terminal
 
@@ -69,7 +56,6 @@ def test_resource_cards_include_count_and_empty_state(capsys):
     terminal.show_records("Tables", [], "No tables available.")
     output = capsys.readouterr().out
     assert "Records: 0" in output and "No tables available." in output
-
 
 
 @pytest.mark.parametrize("columns", [1, 6])

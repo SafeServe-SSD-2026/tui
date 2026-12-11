@@ -86,14 +86,6 @@ def test_empty_input_cancels_without_post(io, capsys):
     assert_clean(send, output)
 
 
-
-
-
-
-
-
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
 
 @pytest.mark.parametrize("field", ["id", "number"])
@@ -118,22 +110,3 @@ def test_invalid_confirmation_fields_never_confirm(io, capsys, field, defect):
     assert "Table number:" not in output.out
     assert len(table_posts(send)) == 1 and send.call_count == 3
     assert_clean(send, output)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

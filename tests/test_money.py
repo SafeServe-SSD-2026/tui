@@ -33,8 +33,6 @@ def test_exact_helpers(text, cents, rendered):
     assert app.format_cents(cents) == rendered
 
 
-
-
 @pytest.mark.parametrize("value", [True])
 def test_formatter_requires_exact_integer(value):
     with pytest.raises(TypeError):
@@ -106,9 +104,3 @@ def test_invalid_prices_only_repeat_price_without_writes(
     assert send.call_count == 2
     assert not dish_posts(send) and not dish_patches(send)
     assert_clean(send, output)
-
-
-
-
-
-

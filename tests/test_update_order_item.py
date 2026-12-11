@@ -117,14 +117,6 @@ def test_cancel_each_field_or_confirmation_without_patch(
     assert_clean(send, output)
 
 
-
-
-
-
-
-
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
 
 @pytest.mark.parametrize("field", ["id", "order", "dish", "quantity",
@@ -150,8 +142,6 @@ def test_bad_confirmation_fields_never_confirm(io, capsys, field, defect):
     assert_clean(send, output)
 
 
-
-
 @pytest.mark.parametrize("quantity, status", [(0, 200)])
 def test_unexpected_status_never_confirms(io, capsys, quantity, status):
     reader, _, send = io
@@ -169,10 +159,6 @@ def test_unexpected_status_never_confirms(io, capsys, quantity, status):
     assert "Item ID 81 removed." not in output.out
     assert len(patch_requests(send)) == 1 and send.call_count == 3
     assert_clean(send, output)
-
-
-
-
 
 
 @pytest.mark.parametrize("decision", ["0"])
@@ -207,10 +193,6 @@ def test_repeated_invalid_confirmation_has_no_network(io, capsys, decision):
     assert_clean(send, output)
 
 
-
-
-
-
 @pytest.mark.parametrize("item_id, field, value", [
     (1, "id", True), (0, "id", False), (81, "quantity", True),
 ])
@@ -224,5 +206,3 @@ def test_booleans_cannot_match_expected_integers(
     with pytest.raises(InvalidResponseError):
         client.update_order_item_quantity(item_id, 1)
     send.assert_called_once()
-
-
