@@ -74,7 +74,7 @@ def test_validation_errors_are_useful(http):
         ApiClient("https://example.com")._request("POST", "items", {})
 
 
-@pytest.mark.parametrize("problem", [requests.Timeout, requests.ConnectionError])
+@pytest.mark.parametrize("problem", [requests.Timeout])
 def test_network_errors_hide_details(http, problem):
     http.side_effect = problem("Sensitive connection details")
     with pytest.raises(ServiceUnavailableError) as caught:

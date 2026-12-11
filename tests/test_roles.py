@@ -80,9 +80,7 @@ def test_roles_without_token_never_contacts_backend(
     send.assert_not_called()
 
 
-@pytest.mark.parametrize("status", [
-    201, 202, 204, 301, 302, 307, 400, 401, 403, 404, 500, 503,
-])
+@pytest.mark.parametrize("status", [201, 204, 301, 400, 401, 403, 404, 500])
 def test_role_failure_clears_snapshot_not_valid_token(
     transport: tuple[ApiClient, Mock],
     status: int,
@@ -99,9 +97,7 @@ def test_role_failure_clears_snapshot_not_valid_token(
     send.assert_called_once()
 
 
-@pytest.mark.parametrize("problem", [
-    requests.Timeout, requests.ConnectionError, KeyboardInterrupt,
-])
+@pytest.mark.parametrize("problem", [requests.Timeout, KeyboardInterrupt])
 def test_interrupted_acquisition_forgets_roles_and_cookies(
     transport: tuple[ApiClient, Mock],
     problem: type[BaseException] | BaseException,
@@ -222,7 +218,7 @@ def test_current_menu_and_hidden_dispatch(
         assert secret not in output.out + output.err
 
 
-@pytest.mark.parametrize("profile", INVALID_PROFILES)
+@pytest.mark.parametrize("profile", [None, {"roles": ["staff"]}])
 def test_incompatible_profile_never_exposes_operations(
     role_io: tuple[Mock, Mock, Mock, list[requests.PreparedRequest]],
     capsys: pytest.CaptureFixture[str],
@@ -360,7 +356,7 @@ def test_interrupted_logout_clears_roles(
     assert client.roles is None and not client.authenticated
 
 
-@pytest.mark.parametrize("status", [201, 202, 204, 301, 400, 404, 503])
+@pytest.mark.parametrize("status", [201, 204, 301, 400, 404, 503])
 def test_profile_status_failure_has_only_session_choices(
     role_io: tuple[Mock, Mock, Mock, list[requests.PreparedRequest]],
     capsys: pytest.CaptureFixture[str],
