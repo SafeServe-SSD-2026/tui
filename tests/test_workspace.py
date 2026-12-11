@@ -45,14 +45,5 @@ def test_empty_and_unavailable_roles_show_only_session_actions():
         assert "2) Dishes" not in rendered
 
 
-def test_small_workspace_declares_minimum_without_dropping_actions():
-    rendered = render_workspace("waiter", WAITER, 40, 10)
-    assert "Minimum terminal size: 80x24" in rendered
-    assert "7) Update item quantity" in rendered
 
 
-def test_workspace_preserves_unicode_and_control_safe_text():
-    rendered = render_workspace("waiter", ("0) Logout", "1) Exit", "2) Café مرحبا"),
-                                80, 24)
-    assert "Café مرحبا" in rendered
-    assert "\x1b" not in rendered

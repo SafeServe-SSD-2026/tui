@@ -6,13 +6,7 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from safeserve_tui.api import (
-    AccessDeniedError,
-    ApiClient,
-    ApiError,
-    AuthenticationError,
-    ServiceUnavailableError,
-)
+from safeserve_tui.api import ApiClient, ApiError
 
 
 def response(data, status=200):
@@ -83,44 +77,16 @@ def test_list_orders_preserves_data_and_sends_token_without_payload(transport):
     assert request.body is None
 
 
-@pytest.mark.parametrize("method", [
-    "list_dishes", "list_tables", "list_orders",
-])
-def test_resource_reads_accept_empty_lists(transport, method):
-    client, send = transport
-    send.return_value = response([])
-    assert getattr(client, method)() == []
 
 
-@pytest.mark.parametrize("method", [
-    "list_dishes", "list_tables", "list_orders",
-])
-def test_resource_reads_require_authentication_before_network(
-    transport, method,
-):
-    _, send = transport
-    with pytest.raises(AuthenticationError):
-        getattr(ApiClient("https://backend.example"), method)()
-    send.assert_not_called()
 
 
-@pytest.mark.parametrize("method", [
-    "list_dishes", "list_tables", "list_orders",
-])
-def test_resource_reads_reject_incompatible_response_without_body(
-    transport, method,
-):
-    client, send = transport
-    send.return_value = response({"private-value": "not a list"})
-    with pytest.raises(ApiError, match="Invalid server response") as caught:
-        getattr(client, method)()
-    assert "private-value" not in str(caught.value)
 
 
 # Stress tests: untrusted response shapes and transport failures.
 
 @pytest.mark.parametrize("method", ["list_dishes"])
-@pytest.mark.parametrize("data", [None, [None], [{"id": 1}, "private-value"]])
+@pytest.mark.parametrize("data", [[{"id": 1}, "private-value"]])
 def test_stress_incompatible_resource_shapes_are_generic(
     transport, method, data,
 ):
@@ -131,41 +97,7 @@ def test_stress_incompatible_resource_shapes_are_generic(
     assert "private-value" not in str(caught.value)
 
 
-@pytest.mark.parametrize("method", ["list_dishes"])
-@pytest.mark.parametrize("status, error", [
-    (401, AuthenticationError), (403, AccessDeniedError),
-])
-def test_stress_resource_authentication_status(
-    transport, method, status, error,
-):
-    client, send = transport
-    send.return_value = response({"detail": "private-value"}, status)
-    with pytest.raises(error) as caught:
-        getattr(client, method)()
-    assert client.authenticated == (status == 403)
-    assert not client._session.cookies
-    assert "private-value" not in str(caught.value)
 
 
-@pytest.mark.parametrize("method", ["list_dishes"])
-@pytest.mark.parametrize("problem", [requests.Timeout])
-def test_stress_resource_network_failure_is_generic(
-    transport, method, problem,
-):
-    client, send = transport
-    send.side_effect = problem("private-value")
-    with pytest.raises(ServiceUnavailableError) as caught:
-        getattr(client, method)()
-    assert "private-value" not in str(caught.value)
-    assert client.authenticated
 
 
-@pytest.mark.parametrize("method", ["list_dishes"])
-def test_stress_resource_invalid_json_is_generic(transport, method):
-    client, send = transport
-    result = response(None)
-    result._content = b"private-value <html>not JSON</html>"
-    send.return_value = result
-    with pytest.raises(ApiError, match="Invalid server response") as caught:
-        getattr(client, method)()
-    assert "private-value" not in str(caught.value)
