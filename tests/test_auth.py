@@ -68,8 +68,6 @@ def test_login_discards_session_cookies(http):
     assert not client._session.cookies
 
 
-
-
 @pytest.mark.parametrize("status, error", [
     (401, AuthenticationError), (403, AccessDeniedError),
 ])
@@ -81,8 +79,6 @@ def test_401_clears_token_but_403_keeps_it(http, status, error):
         client._request("GET", "private", requires_auth=True)
     assert client.authenticated == (status == 403)
     assert not client._session.cookies
-
-
 
 
 def test_logout_without_session_is_local_only(http):
@@ -115,11 +111,3 @@ def test_stress_invalid_token_after_login_cannot_restore_old_session(http, token
         client.login("user", "secret")
     assert not client.authenticated
     assert not client._session.cookies
-
-
-
-
-
-
-
-

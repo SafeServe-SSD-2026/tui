@@ -6,7 +6,6 @@ from unittest.mock import Mock
 import requests
 
 
-
 def test_demo_logs_in_checks_access_and_logs_out(monkeypatch, capsys):
     demo = importlib.import_module("auth_demo")
     monkeypatch.setattr(demo, "read_text", Mock(return_value=" demo "))
@@ -34,10 +33,3 @@ def test_demo_logs_in_checks_access_and_logs_out(monkeypatch, capsys):
 
 
 # Stress tests: interruption and remote failures must still attempt logout.
-
-
-
-
-
-
-

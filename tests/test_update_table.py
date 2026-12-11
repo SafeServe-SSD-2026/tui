@@ -107,14 +107,6 @@ def test_cancel_each_field_or_confirmation_without_patch(io, capsys, inputs):
     assert_clean(send, output)
 
 
-
-
-
-
-
-
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
 
 @pytest.mark.parametrize("table_id, number, data", [
@@ -128,10 +120,6 @@ def test_equal_values_with_wrong_types_cannot_confirm(
     with pytest.raises(InvalidResponseError):
         client.update_table(table_id, number)
     send.assert_called_once()
-
-
-
-
 
 
 @pytest.mark.parametrize("table_id, number", [(7, 7)])
@@ -149,18 +137,6 @@ def test_mismatched_values_never_confirm(io, capsys, table_id, number):
     assert "Table number:" not in output.out
     assert len(table_patches(send)) == 1
     assert_clean(send, output)
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_uncertain_flows_keep_their_resource_guidance(io, capsys):
@@ -181,5 +157,3 @@ def test_uncertain_flows_keep_their_resource_guidance(io, capsys):
     assert "Order opened." not in output.out
     assert len(table_patches(send)) == 1 and send.call_count == 5
     assert_clean(send, output)
-
-

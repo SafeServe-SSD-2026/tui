@@ -45,8 +45,6 @@ def test_clients_have_separate_sessions():
     assert ApiClient("https://example.com")._session is not ApiClient("https://example.com")._session
 
 
-
-
 def test_no_content_does_not_decode_json(http):
     http.return_value = response(204, None)
     assert ApiClient("https://example.com")._request("DELETE", "items/1") is None
@@ -92,24 +90,7 @@ def test_invalid_backend_address_is_rejected(base):
         ApiClient(base)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 # Stress tests: hostile inputs and untrusted responses.
-
-
-
-
-
 
 
 def test_stress_nested_payload_secret_is_not_echoed(http):
@@ -127,14 +108,6 @@ def test_stress_validation_error_cannot_inject_terminal_controls(http):
         ApiClient("https://backend.example")._request("POST", "items", {})
     assert "\x1b" not in str(caught.value)
     assert "\n" not in str(caught.value)
-
-
-
-
-
-
-
-
 
 
 def test_stress_server_error_does_not_read_or_expose_body(http):

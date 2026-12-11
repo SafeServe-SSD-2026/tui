@@ -43,7 +43,3 @@ def test_empty_and_unavailable_roles_show_only_session_actions():
     for rendered in (empty, unavailable):
         assert "0) Logout" in rendered and "1) Exit" in rendered
         assert "2) Dishes" not in rendered
-
-
-
-

@@ -112,14 +112,6 @@ def test_cancellation_returns_to_workspace_without_delete(io, capsys, fields):
     assert_clean(send, output)
 
 
-
-
-
-
-
-
-
-
 @pytest.mark.parametrize("failure", [KeyboardInterrupt])
 def test_failed_delete_warns_without_retry_and_cleans(io, capsys, failure):
     reader, _, send = io
@@ -152,28 +144,3 @@ def test_failed_delete_warns_without_retry_and_cleans(io, capsys, failure):
 
 
 # Adversarial cases added after the initial end-to-end implementation passed.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

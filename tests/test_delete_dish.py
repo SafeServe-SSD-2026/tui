@@ -100,10 +100,6 @@ def test_cancellation_returns_to_workspace_without_delete(io, capsys, fields):
     assert_clean(send, output)
 
 
-
-
-
-
 @pytest.mark.parametrize("status", [201])
 def test_unexpected_status_never_parses_or_confirms(io, capsys, status):
     reader, _, send = io
@@ -121,8 +117,6 @@ def test_unexpected_status_never_parses_or_confirms(io, capsys, status):
     reply.json.assert_not_called()
     assert send.call_args_list[1].kwargs["allow_redirects"] is False
     assert_clean(send, output)
-
-
 
 
 @pytest.mark.parametrize("failure", [KeyboardInterrupt])
@@ -157,20 +151,3 @@ def test_failed_delete_warns_without_retry_and_cleans(io, capsys, failure):
 
 
 # Adversarial cases added after the initial end-to-end implementation passed.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

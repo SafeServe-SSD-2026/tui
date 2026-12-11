@@ -20,10 +20,6 @@ def test_header_rejects_blank_text(value):
         MenuHeader(value)
 
 
-
-
-
-
 @pytest.mark.parametrize("action", [None])
 def test_entry_requires_a_callable(action):
     with pytest.raises(TypeError):
@@ -99,8 +95,6 @@ def test_empty_menu_is_rejected_through_both_construction_paths():
         MenuBuilder(header).build()
 
 
-
-
 def test_menu_validates_every_entry():
     with pytest.raises(TypeError):
         Menu(MenuHeader("Main"), (MenuEntry("Exit", Mock()), "invalid"))
@@ -144,6 +138,3 @@ def test_rejected_entry_does_not_change_the_builder():
 def test_built_menu_configuration_is_immutable(target, field, value):
     with pytest.raises(FrozenInstanceError):
         setattr(target, field, value)
-
-
-

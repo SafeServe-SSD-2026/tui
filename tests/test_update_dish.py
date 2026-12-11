@@ -169,10 +169,6 @@ def test_invalid_inputs_repeat_only_the_field_without_network(io, capsys):
     assert_clean(send, output)
 
 
-
-
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
 
 @pytest.mark.parametrize("field, defect", [("price", False), ("id", 63)])
@@ -195,12 +191,6 @@ def test_bad_confirmation_fields_never_confirm(io, capsys, field, defect):
     assert "DISH UPDATED" not in output.out
     assert len(dish_patches(send)) == 1 and send.call_count == 3
     assert_clean(send, output)
-
-
-
-
-
-
 
 
 @pytest.mark.parametrize("failure", [KeyboardInterrupt])
@@ -233,11 +223,3 @@ def test_failed_patch_warns_without_retry_and_cleans(io, capsys, failure):
     )
     assert send.call_args.args[0].url.endswith("/auth/logout/")
     assert_clean(send, output)
-
-
-
-
-
-
-
-

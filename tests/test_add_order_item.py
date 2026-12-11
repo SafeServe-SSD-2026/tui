@@ -50,8 +50,6 @@ def test_add_item_without_authentication_never_sends(monkeypatch):
     send.assert_not_called()
 
 
-
-
 @pytest.mark.parametrize("entry", ["created", "workspace"])
 def test_both_entries_reuse_order_for_successive_additions(io, capsys, entry):
     reader, _, send = io
@@ -114,8 +112,6 @@ def test_empty_fields_cancel_addition_without_deleting_order(
     assert_clean(send, output)
 
 
-
-
 @pytest.mark.parametrize("status, message", [(403, "Access denied")])
 @pytest.mark.parametrize("entry", ["created"])
 def test_addition_errors_keep_creation_and_session_outcomes_distinct(
@@ -151,8 +147,6 @@ def test_addition_errors_keep_creation_and_session_outcomes_distinct(
     assert_clean(send, output)
 
 
-
-
 # Adversarial cases added after the initial end-to-end implementation passed.
 
 @pytest.mark.parametrize("defect", [False])
@@ -169,8 +163,6 @@ def test_creation_requires_exact_id_before_transition(
     with pytest.raises(InvalidResponseError):
         client.create_order(37, 4)
     direct_send.assert_called_once()
-
-
 
 
 @pytest.mark.parametrize("field", ["id", "order", "dish", "quantity"])
@@ -191,20 +183,6 @@ def test_item_confirmation_requires_exact_integers(
         client.add_order_item(91, 62, 2)
     send.assert_called_once()
     assert client.authenticated
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.parametrize("restart", ["logout"])

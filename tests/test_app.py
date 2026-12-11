@@ -50,12 +50,6 @@ def io(monkeypatch):
     assert profiles.call_count == successful_logins
 
 
-
-
-
-
-
-
 def test_invalid_choice_repeats_menu(io, capsys):
     reader, _, send = io
     reader.side_effect = ["user", "invalid", "-1", "15", "1"]
@@ -66,8 +60,6 @@ def test_invalid_choice_repeats_menu(io, capsys):
     assert ("Enter 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 or 14."
             in output.err)
     assert send.call_count == 2
-
-
 
 
 def test_unavailable_password_input_terminates(io, capsys):
@@ -84,8 +76,6 @@ def test_unavailable_password_input_terminates(io, capsys):
     assert "Hidden password input unavailable" in capsys.readouterr().err
 
 
-
-
 def test_cli_server_argument_runs_application(io):
     from safeserve_tui.__main__ import main
 
@@ -93,14 +83,7 @@ def test_cli_server_argument_runs_application(io):
     assert io[2].call_count == 2
 
 
-
-
 # Stress tests: repeated failures, interrupted input, and cleanup errors.
-
-
-
-
-
 
 
 @pytest.mark.parametrize("choice", ["0", "1"])
@@ -149,8 +132,6 @@ def test_stress_hostile_login_failure_then_success(io, capsys, failure):
     assert not send.sessions[-1].cookies
 
 
-
-
 @pytest.fixture(params=[
     ("2", "dishes", {"id": 9, "name": "Soup", "category": "APP",
                      "price": 123, "available": False},
@@ -165,28 +146,6 @@ def resource_response(data, status=200):
     result = response(status)
     result._content = json.dumps(data).encode()
     return result
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 @pytest.fixture
@@ -279,10 +238,6 @@ def test_orders_reject_item_from_another_order(io, capsys, orders, position):
         assert secret not in output.out + output.err
 
 
-
-
-
-
 @pytest.mark.parametrize("scope, field", [
     ("order", "id"), ("order", "table"), ("order", "seats"),
     ("order", "total"), ("order", "items"),
@@ -315,10 +270,6 @@ def test_adversarial_second_order_never_renders_partial_data(
         assert secret not in output.out + output.err
 
 
-
-
-
-
 def test_order_dish_names_escape_terminal_controls(io, capsys, orders):
     controls = "".join(map(chr, [*range(32), *range(127, 160),
                                 0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]))
@@ -335,9 +286,3 @@ def test_order_dish_names_escape_terminal_controls(io, capsys, orders):
     assert "".join(ascii(char)[1:-1] for char in controls) in unwrapped
     assert all(char.isprintable() or char == "\n" for char in output.out)
     assert output.err == ""
-
-
-
-
-
-

@@ -108,12 +108,6 @@ def test_empty_field_cancels_without_post(io, capsys, answers, prompts):
     assert_clean(send, output)
 
 
-
-
-
-
-
-
 @pytest.mark.parametrize("failure", [KeyboardInterrupt])
 def test_failed_post_warns_without_retry_and_cleans(io, capsys, failure):
     reader, _, send = io
@@ -174,17 +168,3 @@ def test_bad_confirmation_fields_never_confirm(io, capsys, field, defect):
     assert "id:" not in output.out and "name:" not in output.out
     assert len(dish_posts(send)) == 1 and send.call_count == 3
     assert_clean(send, output)
-
-
-
-
-
-
-
-
-
-
-
-
-
-

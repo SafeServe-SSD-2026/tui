@@ -77,12 +77,6 @@ def test_list_orders_preserves_data_and_sends_token_without_payload(transport):
     assert request.body is None
 
 
-
-
-
-
-
-
 # Stress tests: untrusted response shapes and transport failures.
 
 @pytest.mark.parametrize("method", ["list_dishes"])
@@ -95,9 +89,3 @@ def test_stress_incompatible_resource_shapes_are_generic(
     with pytest.raises(ApiError, match="Invalid server response") as caught:
         getattr(client, method)()
     assert "private-value" not in str(caught.value)
-
-
-
-
-
-
