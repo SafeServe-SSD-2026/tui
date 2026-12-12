@@ -108,6 +108,21 @@ tests/
 The shell connects terminal input, authentication, and the menu builder.
 Current automated tests require no server, database, or credentials.
 
+## Workspace presentation
+
+The authenticated workspace uses a pure, data-only renderer. It keeps the
+existing zero-based menu and dispatch contract, but groups choices into
+Browse, Operate, Administration, and Session sections. Manager workspaces
+expose choices 0-14; waiter workspaces expose 0-7. Empty roles and roles that
+could not be acquired expose only Logout and Exit, with different messages.
+
+The renderer targets an 80x24 minimum terminal and reports when the current
+grid is smaller. It uses plain text, keeps keyboard input unchanged, and does
+not read credentials, call the API, or mutate session state. Terminal resizing
+is applied on the next rendered screen in the current prompt-based mode.
+The app sends Unicode in logical order; BiDi shaping remains a terminal
+emulator responsibility.
+
 ## Continuous integration
 
 GitHub Actions runs `.github/workflows/ci.yml` for pull requests, pushes to
@@ -131,6 +146,46 @@ A 401 clears that state; a 403 preserves it. `logout()` posts to
 `/api/v1/auth/logout/` when authenticated and always clears local state, while
 remote failures still raise an error. Without a token, logout is local only.
 
+## Roles and session menus
+
+After each successful login, the shell calls `ApiClient.acquire_roles()`
+once, before displaying any operational action. Login still stores only the
+token. The new method sends an authenticated GET without a payload to
+`/api/v1/auth/user/`; only HTTP 200 confirms acquisition.
+
+The profile must be an object with `roles`, a list containing only `waiters`
+and `managers`, without duplicates. Other profile fields are ignored and
+never retained or displayed. Roles are stored only in memory as a
+`frozenset`; `None` means unavailable, while an empty set is a valid result.
+Role order does not affect navigation.
+
+| Acquired roles | Available choices |
+| --- | --- |
+| `managers`, including both groups | Existing complete menu, 0–14 |
+| Only `waiters` | Existing choices 0–7 |
+| Empty list | `No operational role`; only 0 Logout and 1 Exit |
+| Acquisition failed or incompatible | `Roles unavailable`; only 0 Logout and 1 Exit if still authenticated |
+
+Hidden choices are absent from dispatch as well as the panel. Menus are
+rebuilt from the current session snapshot; a previous user's menu cannot
+carry over. A new acquisition first discards previous roles, even on failure.
+New login, logout, HTTP 401 and final cleanup clear roles with the token.
+A 401 returns to sign in. A profile 403 keeps authentication with no
+operational menu; an operation 403 keeps both authentication and roles.
+Failures never imply a waiter or manager fallback. Sign out and sign in
+again to acquire a new snapshot; there is no polling or automatic retry.
+
+This menu is a navigation snapshot. Restaurant methods continue to send
+requests without duplicating server authorization; the backend checks every
+request, including group changes made after login.
+
+Requires a backend implementing the current-user roles contract, verified
+locally at commit `a4b782d3003851546a4ca78a97458e5144f632e1`.
+An older backend without `roles` leaves only session actions available.
+This local compatibility check does not establish a merge into remote main
+or deployment. Tests simulate the agreed contract, network and terminal;
+they do not prove live HTTP behavior or remote CI health.
+
 ## Resource reads
 
 After login, `ApiClient.list_dishes()`, `ApiClient.list_tables()` and
@@ -146,8 +201,9 @@ Choose `4) Orders` to reload orders and return to the workspace menu.
 Each order shows Order ID, Table ID, Seats and Total. Its nested rows show
 Item ID, Order ID, Dish ID, Dish name and Quantity. Table and dish values are
 IDs; the screen does not fetch other resources to enrich them. Both lists
-keep their received order. Total remains the received integer, including zero,
-without currency, conversion or recalculation.
+keep their received order. Total is displayed in EUR with two decimals
+(e.g. `1250` cents becomes `12,50 €`), including zero and negative values.
+The backend alone calculates totals; the client only formats received cents.
 
 An empty order list shows `No orders available.` An order with no rows shows
 `No items in this order.` Required fields and exact protocol types are checked
@@ -288,13 +344,18 @@ create no real users or restaurant data and do not prove live HTTP or CI.
 ## Create a dish
 
 Choose `8) Create dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible for all
-authenticated users. Enter Name and Category code as text. The guide lists
-APP (Appetizer), FIR (First Course), MAI (Main Course), DES (Dessert) and
-DRI (Drink). Text is sent exactly as entered, without normalization or local
-category validation. Enter Price as an integer in the API's unit, without
-currency or conversion. Invalid integer syntax repeats only Price; integer
-ranges and all domain rules belong to the backend.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Name and Category code as text. The guide lists APP (Appetizer),
+FIR (First Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Text is
+sent exactly as entered, without normalization or local category validation.
+Enter Price in EUR with exactly two decimals, e.g. `12,50` or `12.50`.
+ASCII digits and an optional leading `+` or `-` are accepted. Spaces, currency
+symbols, thousands separators, scientific notation and other precision are
+rejected without normalization or rounding. Invalid syntax repeats only Price
+without restaurant requests. Zero, negative and large valid amounts are
+converted exactly; ranges and all domain rules belong to the backend.
+Internally and in API JSON, prices remain integer cents: `12,50` sends `1250`.
+An exactly empty price cancels; `0,00` sends `0`.
 
 For availability, enter exactly `0` (Unavailable) or `1` (Available). Other
 choices repeat this field without network access. An exactly empty field at
@@ -306,7 +367,8 @@ POST to `/api/v1/restaurant/dishes/` with only these four fields and no prior
 GET. A missing local token prevents network access. Confirmation requires
 HTTP 201 and an object containing exact integer id/price, string name/category
 and boolean available; booleans cannot replace integers. The panel shows all
-five returned fields, safely escaping terminal controls and omitting extras.
+five returned fields, formatting price in EUR with two decimals, safely
+escaping terminal controls and omitting extras.
 Returned text may reflect backend normalization. Success returns to the
 workspace; choose `2) Dishes` to reload. There is no cache or automatic repeat.
 
@@ -325,23 +387,27 @@ data and do not prove live HTTP behavior or remote CI health.
 ## Update a dish
 
 Choose `9) Update dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action remains visible to all
-authenticated users without inferring their role. Enter Dish ID as an integer;
-empty input cancels. Invalid integer syntax repeats only that field.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Dish ID as an integer; empty input cancels. Invalid integer syntax
+repeats only that field.
 
 For the subsequent Name, Category code, Price and Availability fields,
 **empty input means leave unchanged**. This screen cannot set an empty string.
 Nonempty text is sent exactly as entered, without stripping, uppercasing or
 local category checks. The category guide shows APP (Appetizer), FIR (First
-Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price is an integer
-in the API's unit, without currency, conversion or local ranges. Invalid
-integer syntax repeats Price. Availability accepts exactly `0` (Unavailable),
+Course), MAI (Main Course), DES (Dessert) and DRI (Drink). Price uses the
+same EUR syntax as Create dish: `12,50` or `12.50`, exactly two decimals,
+ASCII digits and an optional leading sign, without local domain ranges.
+Invalid monetary syntax repeats only Price. Valid input converts exactly to
+integer cents for the API. An exactly empty price is omitted; `0,00` sends `0`.
+Availability accepts exactly `0` (Unavailable),
 `1` (Available) or empty (unchanged); other choices repeat only this field.
 Price zero and availability `False` are supplied values, not omissions.
 
 If all fields are omitted, `No changes requested.` returns to the workspace
 without a request. Otherwise a safe panel shows Dish ID and only the proposed
-changes, with `0) Cancel` and `1) Apply changes`. Invalid choices repeat the
+changes, with prices in EUR with two decimals, `0) Cancel` and
+`1) Apply changes`. Invalid choices repeat the
 confirmation without network access. Cancel returns without a request.
 Apply sends one PATCH and returns to the workspace after its result.
 
@@ -359,9 +425,10 @@ Confirmation requires HTTP 200 and a complete object with exact integer
 id/price, string name/category and boolean available. Boolean values cannot
 replace integers, and the returned ID must match Dish ID. Missing fields,
 wrong types, a different ID or unexpected status raise `InvalidResponseError`.
-The result panel shows all five returned values, with terminal controls
-escaped and extra fields omitted. Returned text may reflect backend
-normalization; it need not equal the input. Choose `2) Dishes` to reload.
+The result panel shows all five returned values, formatting price in EUR
+with two decimals, with terminal controls escaped and extra fields omitted.
+Returned text may reflect backend normalization; it need not equal the input.
+Choose `2) Dishes` to reload.
 
 A 401 returns to login; a 403 keeps authentication. Other rejections never
 confirm an update. Timeout, network/service failures and incompatible responses
@@ -379,10 +446,10 @@ They create no real users or restaurant data and do not prove live HTTP or CI.
 ## Delete a dish
 
 Choose `10) Delete dish` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible for all
-authenticated users without inferring their role. Enter Dish ID as an integer;
-empty input cancels and invalid syntax repeats only that field. All integers
-are sent unchanged, without local ranges or preliminary GET requests.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Dish ID as an integer; empty input cancels and invalid syntax
+repeats only that field. All integers are sent unchanged, without local ranges
+or preliminary GET requests.
 
 The confirmation shows Dish ID, `0) Cancel` and `1) Delete dish`. It deletes
 the dish, not an order item. Invalid choices repeat the confirmation without
@@ -439,7 +506,8 @@ Sign in using an existing active account. If the local demo account was created
 with the values documented in `auth_demo.py`, use username `auth-demo` and
 password `Maple!83-Cloud#61` (public local demo credentials only).
 An active account must belong to `managers` or `waiters` to read restaurant
-data; otherwise reads show `Access denied.` Existing lists may be empty.
+data; accounts without either role see `No operational role`.
+Existing lists may be empty.
 No account or restaurant data is created by this walkthrough.
 
 Demo: choose `2) Dishes`, `3) Tables`, then `2) Dishes` again. Each selection
@@ -455,8 +523,12 @@ logout reports an error while local authentication remains cleared.
 `--server` is mandatory. The application uses real HTTP and backend data;
 only automated tests simulate network I/O. There is no application demo data.
 Dishes show id, name, category, price and available, including unavailable
-dishes; tables show id and number. Both keep server order. Prices remain
-received integers without currency or conversion. Empty lists are explicit.
+dishes; tables show id and number. Both keep server order. Prices and order
+totals display EUR with two decimals and no thousands separators:
+`1250` becomes `12,50 €`, `5` becomes `0,05 €`, `0` becomes `0,00 €`, and
+`-5` becomes `-0,05 €`. This presentation preserves received values exactly;
+internal values and API JSON remain integer cents. IDs, quantities, seats and
+table numbers remain numbers. Empty lists are explicit.
 Incompatible fields are rejected and nonprintable characters are escaped.
 A 401 returns to login; a 403 keeps authentication. To show recovery, stop
 the backend with Ctrl+C, select `2`, restart the backend, then select `2`.
@@ -470,21 +542,21 @@ Dish, table and order screens show a record count and aligned fields in cards,
 with explicit empty states and a refresh hint. Content wraps to the terminal
 width without truncating values. The interface uses plain ASCII frames,
 preserves scrollback, and needs no color support or extra dependencies.
-Choices 0 through 12 retain their actions; choice 13 deletes a table
-after explicit confirmation.
+Choices retain their existing numbers: managers have 0–14 and
+waiters have 0–7. Choice 13 deletes a table and choice 14 deletes
+an order, both after explicit confirmation.
 
 
 ## Create a table
 
 Choose `11) Create table` after login. This operation requires membership in
-`managers`; the backend checks permissions. The action stays visible to all
-authenticated users without inferring their role. Enter Table number as an
-integer. Empty input cancels and returns to the workspace without a POST.
-Invalid integer syntax repeats only this field. Zero and all other integers
-are sent unchanged; uniqueness and number ranges belong to the backend.
-Table number identifies the displayed number, while Table ID is the identity
-assigned by the backend. Tables have no seats, capacity or state fields in
-this contract.
+`managers`; the backend checks permissions. The action is available in manager
+menus. Enter Table number as an integer. Empty input cancels and returns to the
+workspace without a POST. Invalid integer syntax repeats only this field. Zero
+and all other integers are sent unchanged; uniqueness and number ranges belong
+to the backend. Table number identifies the displayed number, while Table ID is
+the identity assigned by the backend. Tables have no seats, capacity or state
+fields in this contract.
 
 `ApiClient.create_table(number)` sends one authenticated POST to
 `/api/v1/restaurant/tables/` with exactly `{"number": number}` and no prior
@@ -514,13 +586,12 @@ data and do not prove live HTTP behavior or remote CI health.
 ## Update a table number
 
 Choose `12) Update table` after login. Membership in `managers` is required;
-the backend checks permissions. The action stays visible to all authenticated
-users without inferring their role. Enter Table ID, the table's unchanged
-identity, then New table number, its proposed displayed number. Both use the
-integer parser. Empty input in either field cancels without a request and
-returns to the workspace. Invalid syntax repeats only that field. Zero and
-all other integers are sent unchanged; ranges and uniqueness belong to the
-backend.
+the backend checks permissions. The action is available in manager menus. Enter
+Table ID, the table's unchanged identity, then New table number, its proposed
+displayed number. Both use the integer parser. Empty input in either field
+cancels without a request and returns to the workspace. Invalid syntax repeats
+only that field. Zero and all other integers are sent unchanged; ranges and
+uniqueness belong to the backend.
 
 The confirmation shows Table ID and New table number, with `0) Cancel` and
 `1) Apply changes`. Invalid choices repeat this panel without network access.
@@ -555,10 +626,10 @@ not prove live HTTP behavior or remote CI health.
 ## Delete a table
 
 Choose `13) Delete table` after login. Membership in `managers` is required;
-the backend checks permissions. The action stays visible to all authenticated
-users without inferring their role. Enter Table ID, visible in `3) Tables`,
-not the displayed table number. Empty input cancels and invalid integer syntax
-repeats only that field. All integers are sent unchanged without local ranges.
+the backend checks permissions. The action is available in manager menus. Enter
+Table ID, visible in `3) Tables`, not the displayed table number. Empty input
+cancels and invalid integer syntax repeats only that field. All integers are
+sent unchanged without local ranges.
 
 The confirmation shows Table ID, `0) Cancel` and `1) Delete table`. Invalid
 choices repeat this panel without network access. Cancel returns to the
@@ -592,7 +663,7 @@ HTTP behavior or remote CI health.
 ## Delete an order
 
 Choose `14) Delete order` after login. The backend requires membership in
-`managers`; the action remains visible to all authenticated users.
+`managers`; the action is available in manager menus.
 Enter Order ID from `4) Orders`, not Item ID, Table ID or table number.
 Empty input cancels. Invalid integer syntax repeats the field. IDs have no
 local numeric limits.

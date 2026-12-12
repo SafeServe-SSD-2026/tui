@@ -1,5 +1,7 @@
 """Interactive login and authenticated application menu."""
 
+import re
+
 from safeserve_tui.api import (
     AccessDeniedError,
     ApiClient,
@@ -8,7 +10,7 @@ from safeserve_tui.api import (
     InvalidResponseError,
     ServiceUnavailableError,
 )
-from safeserve_tui.menu import MenuBuilder, MenuHeader
+from safeserve_tui.menu import Menu, MenuBuilder, MenuHeader
 from safeserve_tui.terminal import (
     InputCancelled,
     PasswordInputUnavailable,
@@ -18,6 +20,7 @@ from safeserve_tui.terminal import (
     show_error,
     show_panel,
     show_records,
+    show_workspace,
 )
 
 
@@ -26,6 +29,39 @@ DISH_CATEGORY_GUIDE = (
     "APP - Appetizer | FIR - First Course | MAI - Main Course",
     "DES - Dessert | DRI - Drink",
 )
+
+
+def parse_euros(value: str) -> int:
+    """Convert exact EUR syntax to integer cents without domain limits."""
+    if re.fullmatch(r"[+-]?[0-9]+[.,][0-9]{2}", value) is None:
+        raise ValueError("Invalid EUR format.")
+    sign = -1 if value.startswith("-") else 1
+    digits = value.lstrip("+-").replace(",", ".")
+    euros, cents = digits.split(".")
+    return sign * (int(euros) * 100 + int(cents))
+
+
+def format_cents(value: int) -> str:
+    """Present received integer cents in EUR without rounding or limits."""
+    if type(value) is not int:
+        raise TypeError("Expected integer cents.")
+    euros, cents = divmod(abs(value), 100)
+    sign = "-" if value < 0 else ""
+    return f"{sign}{euros},{cents:02d} €"
+
+
+def _read_price(empty_action: str = "cancel") -> int | None:
+    while True:
+        value = read_text("Price (EUR, e.g. 12,50 or 12.50): ")
+        if value == "":
+            return None
+        try:
+            return parse_euros(value)
+        except ValueError:
+            show_error(
+                "Enter EUR with two decimals (12,50 or 12.50), "
+                f"or leave empty to {empty_action}.",
+            )
 
 
 def _resource_records(
@@ -39,7 +75,10 @@ def _resource_records(
         ):
             raise ApiError("Incompatible server response.")
         lines.append([
-            f"{field + ':':<11}{safe_text(item[field])}" for field in fields
+            f"{field + ':':<11}"
+            + (format_cents(item[field]) if field == "price"
+               else safe_text(item[field]))
+            for field in fields
         ])
     return lines
 
@@ -57,7 +96,7 @@ def _order_records(orders: list[dict[str, object]]) -> list[list[str]]:
             f"Order ID:  {order['id']}",
             f"Table ID:  {order['table']}",
             f"Seats:     {order['seats']}",
-            f"Total:     {order['total']}",
+            f"Total:     {format_cents(order['total'])}",
         ]
         if not order["items"]:
             lines.append("No items in this order.")
@@ -141,7 +180,9 @@ def _confirm_dish_update(
     while True:
         show_panel("PROPOSED CHANGES", [
             f"Dish ID: {dish_id}",
-            *(f"{field}: {safe_text(value)}"
+            *(f"{field}: "
+              + (format_cents(value) if field == "price"
+                 else safe_text(value))
               for field, value in changes.items()),
             "0) Cancel",
             "1) Apply changes",
@@ -248,7 +289,7 @@ def run(server: str) -> int:
         if category == "":
             print("Dish creation cancelled.")
             return
-        price = _read_integer("Price")
+        price = _read_price()
         if price is None:
             print("Dish creation cancelled.")
             return
@@ -299,7 +340,7 @@ def run(server: str) -> int:
         ])
         name = read_text("Name: ")
         category = read_text("Category code: ")
-        price = _read_integer("Price", "leave unchanged")
+        price = _read_price("leave unchanged")
         while True:
             show_panel("AVAILABILITY", [
                 "Leave empty to leave unchanged.",
@@ -623,25 +664,27 @@ def run(server: str) -> int:
             if _continue_order(order["id"]):
                 add_to_order(order["id"])
 
-    menu = (
-        MenuBuilder(MenuHeader("SafeServe"))
-        .with_entry("Logout", logout)
-        .with_entry("Exit", exit_app)
-        .with_entry("Dishes", show_dishes)
-        .with_entry("Tables", show_tables)
-        .with_entry("Orders", show_orders)
-        .with_entry("Open order", open_order)
-        .with_entry("Add dish to order", choose_order)
-        .with_entry("Update item quantity", update_item_quantity)
-        .with_entry("Create dish", create_dish)
-        .with_entry("Update dish", update_dish)
-        .with_entry("Delete dish", delete_dish)
-        .with_entry("Create table", create_table)
-        .with_entry("Update table", update_table)
-        .with_entry("Delete table", delete_table)
-        .with_entry("Delete order", delete_order)
-        .build()
-    )
+    def session_menu() -> Menu:
+        builder = MenuBuilder(MenuHeader("SafeServe"))
+        builder.with_entry("Logout", logout)
+        builder.with_entry("Exit", exit_app)
+        if client.roles:
+            builder.with_entry("Dishes", show_dishes)
+            builder.with_entry("Tables", show_tables)
+            builder.with_entry("Orders", show_orders)
+            builder.with_entry("Open order", open_order)
+            builder.with_entry("Add dish to order", choose_order)
+            builder.with_entry("Update item quantity", update_item_quantity)
+        if client.roles and "managers" in client.roles:
+            builder.with_entry("Create dish", create_dish)
+            builder.with_entry("Update dish", update_dish)
+            builder.with_entry("Delete dish", delete_dish)
+            builder.with_entry("Create table", create_table)
+            builder.with_entry("Update table", update_table)
+            builder.with_entry("Delete table", delete_table)
+            builder.with_entry("Delete order", delete_order)
+        return builder.build()
+
     result = 0
     try:
         while not exiting:
@@ -655,6 +698,16 @@ def run(server: str) -> int:
                 try:
                     client.login(username, password)
                     print("\n[OK] Signed in.")
+                    try:
+                        client.acquire_roles()
+                    except AuthenticationError:
+                        show_error(
+                            "Roles unavailable. Please log in again.",
+                        )
+                    except ApiError:
+                        show_error(
+                            "Roles unavailable. Log out and sign in again.",
+                        )
                 except ServiceUnavailableError:
                     show_error(
                         "Login failed. Service unavailable; please try again.",
@@ -666,39 +719,20 @@ def run(server: str) -> int:
                 finally:
                     del password
             else:
+                menu = session_menu()
                 choices = menu.render().splitlines()[1:]
                 print()
-                show_panel("SAFESERVE / WORKSPACE", [
-                    "Authenticated | Restaurant workspace",
-                    f"SESSION   {choices[0]:<14} {choices[1]}",
-                    f"BROWSE    {choices[2]:<14} {choices[3]:<14} "
-                    f"{choices[4]}",
-                    f"CREATE    {choices[5]:<20} "
-                    f"{choices[8]:<20} {choices[11]}",
-                    f"ADD       {choices[6]}",
-                    f"UPDATE    {choices[7]:<26} {choices[9]:<16} "
-                    f"{choices[12]}",
-                    f"DELETE    {choices[10]:<26} {choices[13]}",
-                    f"          {choices[14]}",
-                    "Enter a number and press Enter.",
-                    "2 / 3 / 4 reload live data. 5 opens an order.",
-                    "6 adds a dish to an existing order.",
-                    "7 changes an item quantity; zero removes the row.",
-                    "8 creates a dish; requires manager permissions.",
-                    "9 updates a dish; requires manager permissions.",
-                    "10 deletes a dish; requires manager permissions.",
-                    "11 creates a table; requires manager permissions.",
-                    "12 updates a table; requires manager permissions.",
-                    "13 deletes a table; requires manager permissions.",
-                    "14 deletes an order; requires manager permissions.",
-                    "Ctrl+C or EOF exits.",
-                ])
+                role = ("unavailable" if client.roles is None else
+                        "none" if not client.roles else
+                        "manager" if "managers" in client.roles else "waiter")
+                show_workspace(role, choices)
                 try:
                     menu.select(int(read_text("Choice: ")))
                 except ValueError:
                     show_error(
-                        "Invalid choice. Enter 0, 1, 2, 3, 4, 5, "
-                        "6, 7, 8, 9, 10, 11, 12, 13 or 14.",
+                        "Invalid choice. Enter "
+                        + ", ".join(str(i) for i in range(len(choices) - 1))
+                        + f" or {len(choices) - 1}.",
                     )
                 except AuthenticationError:
                     show_error("Authentication required. Please log in again.")
